@@ -1,0 +1,98 @@
+# DocEdit
+
+محرر مستندات Word خفيف لويندوز: يفتح ملفات `.docx` الحقيقية ويحفظها من غير ما يبوّظ التنسيق، ويدعم العربي من اليمين للشمال زي الإنجليزي.
+
+A lightweight Word-like editor for Windows: opens real `.docx` files, edits them, and saves them back without wrecking the formatting. Arabic right-to-left works the same as English.
+
+---
+
+## عربي
+
+### التشغيل
+
+1. نزّل `DocEdit.exe`.
+2. دوس عليه دوبل كليك. مفيش تثبيت، ومفيش حاجة تتحمّل من النت.
+3. لو ظهرت رسالة بتقول إن مكوّن **WebView2** ناقص: ده مكوّن مجاني من مايكروسوفت، ويندوز 11 فيه جاهز، و Windows 10 LTSC غالباً لأ. نزّل `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` (حوالي 281 ميجا) وشغّله مرة واحدة، وبعدها البرنامج هيفتح عادي.
+
+### اللي شغال دلوقتي
+
+- فتح وحفظ `.docx` (بما فيها العناوين والقوايم والجداول والصور والخطوط والألوان).
+- الكتابة والتنسيق: بولد، إيتاليك، أندرلاين، نوع الخط وحجمه ولونه، عناوين، محاذاة، اتجاه النص.
+- قوايم نقط وأرقام، جداول، إدراج صور.
+- بحث واستبدال، عد الكلمات والصفحات.
+- تصدير PDF.
+- العربي من اليمين للشمال.
+
+### اللي لسه مش موجود
+
+- تتبع التغييرات والتعليقات.
+- مطابقة صفحة بصفحة لتخطيط Word بالظبط.
+- صيغ `.doc` القديمة و `.rtf`.
+- التدقيق الإملائي والعربي متعدد اللغات.
+- الملفات الضخمة جداً (مئات الصفحات) هتبقى بطيئة.
+
+النسخة دي أول بناء قابل للتجربة، مش منتج نهائي.
+
+### البناء من المصدر
+
+```bash
+# 1) واجهة المحرر
+npm --prefix web install
+npm --prefix web run build
+
+# 2) البرنامج
+dotnet publish src/DocEdit.App -c Release -r win-x64 --self-contained -o release/win-x64
+```
+
+محتاج .NET 8 SDK و Node 20+.
+
+### المكوّنات
+
+- محرّك تحرير المستندات: [`@docx-editor.dev`](https://www.docx-editor.dev/) برخصة Apache-2.0. التفاصيل في `THIRD_PARTY_NOTICES.md`.
+- الخطوط المرفقة برخص OFL و GUST.
+- الإطار: WPF على .NET 8، والعرض عبر Microsoft Edge WebView2.
+
+---
+
+## English
+
+### Run it
+
+1. Download `DocEdit.exe`.
+2. Double-click it. Nothing to install, nothing downloaded at runtime.
+3. If it says the **WebView2** runtime is missing: that is a free Microsoft component. Windows 11 ships it; Windows 10 LTSC usually does not. Install `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` (about 281 MB) once, then start DocEdit again.
+
+### What works today
+
+- Open and save `.docx` with headings, lists, tables, images, fonts and colours preserved.
+- Typing and formatting: bold, italic, underline, font family, size, colour, headings, alignment, text direction.
+- Bulleted and numbered lists, tables, image insert.
+- Find and replace, word and page count.
+- PDF export.
+- Arabic right-to-left.
+
+### What does not work yet
+
+- Tracked changes and comments.
+- Pixel-exact parity with Word page layout.
+- Legacy `.doc` and `.rtf`.
+- Full spell checking.
+- Very large documents (hundreds of pages) will feel slow.
+
+This is an early build meant to be tried, not a finished product.
+
+### Build from source
+
+```bash
+npm --prefix web install
+npm --prefix web run build
+dotnet publish src/DocEdit.App -c Release -r win-x64 --self-contained -o release/win-x64
+```
+
+Needs the .NET 8 SDK and Node 20+.
+
+### Components
+
+- Document engine: [`@docx-editor.dev`](https://www.docx-editor.dev/), Apache-2.0. See `THIRD_PARTY_NOTICES.md`.
+- Bundled fonts: OFL and GUST licences.
+- Shell: WPF on .NET 8, rendering through Microsoft Edge WebView2.

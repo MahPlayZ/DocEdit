@@ -1,0 +1,26 @@
+{
+  "name": "qalam",
+  "productName": "Qalam",
+  "version": "0.1.0",
+  "description": "Qalam - lightweight Word-like .docx editor",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "electron .",
+    "package:win": "electron-packager . Qalam --platform=win32 --arch=x64 --out=release --overwrite --asar --ignore=\"^/(src|test|release|node_modules/electron|node_modules/@electron)\" --prune=true"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
+    "vite": "^5.4.21"
+  },
+  "dependencies": {
+    "@docx-editor.dev/core": "^2.45.1",
+    "@docx-editor.dev/fonts": "^2.45.1",
+    "@docx-editor.dev/react": "^2.45.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  }
+}

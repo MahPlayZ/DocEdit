@@ -1,0 +1,19 @@
+# Node
+node_modules/
+web/dist/
+
+# .NET
+bin/
+obj/
+release/
+*.user
+*.suo
+
+# OS / editor
+.vs/
+.DS_Store
+Thumbs.db
+
+# Local test output
+*.log
+test/out/

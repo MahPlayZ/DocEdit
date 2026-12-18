@@ -1,0 +1,146 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.qalam-app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: #f4f5f7;
+}
+
+.qalam-editor-host {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.qalam-editor-host > * {
+  flex: 1;
+  min-height: 0;
+}
+
+.qalam-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.qalam-actions button {
+  font: inherit;
+  font-size: 12.5px;
+  padding: 4px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.qalam-actions button:hover {
+  background: rgba(0, 0, 0, 0.07);
+}
+
+.qalam-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 26px;
+  padding: 0 12px;
+  border-top: 1px solid #e2e4e8;
+  background: #fbfbfc;
+  color: #5a5f68;
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+
+.qalam-status-file {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 45%;
+}
+
+.qalam-status-mid {
+  flex: 1;
+  color: #7a7f88;
+}
+
+.qalam-status-stats {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.qalam-find {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: #f7f8fa;
+  border-bottom: 1px solid #e2e4e8;
+  flex: 0 0 auto;
+  font-size: 12.5px;
+}
+
+.qalam-find input {
+  font: inherit;
+  padding: 4px 8px;
+  border: 1px solid #cdd2da;
+  border-radius: 5px;
+  min-width: 150px;
+}
+
+.qalam-find button {
+  font: inherit;
+  padding: 4px 8px;
+  border: 1px solid #cdd2da;
+  background: #fff;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.qalam-find-count {
+  color: #6b7280;
+  min-width: 64px;
+  text-align: center;
+}
+
+.qalam-find-close {
+  margin-inline-start: auto;
+}
+
+/* Print / PDF export: only the document pages, at real page size. */
+#qalam-print-root {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+  body > *:not(#qalam-print-root) {
+    display: none !important;
+  }
+  #qalam-print-root {
+    display: block !important;
+    background: #fff !important;
+  }
+  .qalam-print-page {
+    position: relative;
+    overflow: hidden;
+    break-after: page;
+    page-break-after: always;
+  }
+  .qalam-print-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}
