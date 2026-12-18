@@ -240,6 +240,7 @@ export default function App() {
   const [status, setStatus] = useState('');
   const [findOpen, setFindOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [ask, setAsk] = useState(null);
 
   const editorRef = useRef(null);
   const docRef = useRef(doc);
@@ -248,6 +249,14 @@ export default function App() {
   const keyRef = useRef(1);
 
   docRef.current = doc;
+
+  const confirmInApp = useCallback(
+    (message) =>
+      new Promise((resolve) => {
+        setAsk({ message, resolve });
+      }),
+    []
+  );
 
   const refreshStats = useCallback(() => {
     setStats(countStats(editorRef.current));
@@ -266,7 +275,7 @@ export default function App() {
 
   const openFile = useCallback(async () => {
     if (dirtyRef.current) {
-      const ok = window.confirm('فيه تعديلات مش محفوظة. تفتح مستند تاني وتضيعها؟');
+      const ok = await confirmInApp('فيه تعديلات مش محفوظة. تفتح مستند تاني وتضيع التعديلات؟');
       if (!ok) return;
     }
     const res = await api.open();
@@ -283,9 +292,9 @@ export default function App() {
     setTimeout(refreshStats, 900);
   }, [markDirty, refreshStats]);
 
-  const newFile = useCallback(() => {
+  const newFile = useCallback(async () => {
     if (dirtyRef.current) {
-      const ok = window.confirm('فيه تعديلات مش محفوظة. تبدأ مستند جديد وتضيعها؟');
+      const ok = await confirmInApp('فيه تعديلات مش محفوظة. تبدأ مستند جديد وتضيع التعديلات؟');
       if (!ok) return;
     }
     keyRef.current += 1;
@@ -311,15 +320,20 @@ export default function App() {
           bytes,
           suggestedName: docRef.current.name || 'مستند.docx',
         });
-        if (!res || res.canceled) return false;
+        if (!res || res.canceled) {
+          if (api.reportSaveResult) api.reportSaveResult(false);
+          return false;
+        }
         if (res.path || res.name) {
           setDoc((d) => ({ ...d, path: res.path ?? d.path, name: res.name ?? d.name }));
         }
         markDirty(false);
         setStatus('اتحفظ');
+        if (api.reportSaveResult) api.reportSaveResult(true);
         return true;
       } catch (err) {
         setStatus('فشل الحفظ: ' + (err && err.message ? err.message : ''));
+        if (api.reportSaveResult) api.reportSaveResult(false);
         return false;
       } finally {
         setBusy(false);
@@ -567,6 +581,34 @@ export default function App() {
           )}
         />
       </div>
+      {ask && (
+        <div className="qalam-modal-backdrop">
+          <div className="qalam-modal" dir="rtl">
+            <p>{ask.message}</p>
+            <div className="qalam-modal-actions">
+              <button
+                type="button"
+                className="qalam-primary"
+                onClick={() => {
+                  ask.resolve(true);
+                  setAsk(null);
+                }}
+              >
+                أيوة، كمّل
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  ask.resolve(false);
+                  setAsk(null);
+                }}
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="qalam-status" dir="rtl">
         <span className="qalam-status-file">
           {dirty ? '● ' : ''}

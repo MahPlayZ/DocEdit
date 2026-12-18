@@ -244,6 +244,11 @@ public class MainWindow : Window
                     Reply(id, await ExportPdfAsync(root));
                     break;
 
+                case "saveResult":
+                    _saveRequest?.TrySetResult(root.TryGetProperty("ok", out var saveOk) && saveOk.ValueKind == JsonValueKind.True);
+                    _saveRequest = null;
+                    break;
+
                 case "dirty":
                     _dirty = root.TryGetProperty("value", out var dirtyValue) && dirtyValue.ValueKind == JsonValueKind.True;
                     break;

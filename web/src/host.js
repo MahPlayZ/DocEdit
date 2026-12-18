@@ -87,6 +87,9 @@ function createWebViewBridge(core) {
       if (!res || !res.ok) return { canceled: true, error: res && res.error };
       return { canceled: false, path: res.path, name: res.name };
     },
+    reportSaveResult(ok) {
+      core.postMessage({ type: 'saveResult', ok: Boolean(ok) });
+    },
     setDirty(value) {
       core.postMessage({ type: 'dirty', value: Boolean(value) });
     },
@@ -148,6 +151,7 @@ function createBrowserBridge() {
       window.print();
       return { canceled: true };
     },
+    reportSaveResult() {},
     setDirty() {},
     setTitle() {},
     onCommand() {
