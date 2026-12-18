@@ -29,6 +29,7 @@ public class MainWindow : Window
     private readonly string? _selfTestReport;
     private string? _editorRoot;
     private SpellChecker? _spell;
+    private readonly object _spellLock = new();
     private bool _dirty;
     private bool _allowClose;
     private TaskCompletionSource<bool>? _saveRequest;
@@ -468,6 +469,8 @@ public class MainWindow : Window
     {
         try
         {
+            lock (_spellLock)
+            {
             var folder = Path.Combine(_editorRoot ?? EnsureEditorFiles(), "dict");
             _spell ??= new SpellChecker(folder);
             return new Dictionary<string, object?>
@@ -476,6 +479,7 @@ public class MainWindow : Window
                 ["word"] = word,
                 ["suggestions"] = _spell.Suggest(word).Take(8).ToList(),
             };
+            }
         }
         catch (Exception ex)
         {
@@ -488,6 +492,8 @@ public class MainWindow : Window
     {
         try
         {
+            lock (_spellLock)
+            {
             var folder = Path.Combine(_editorRoot ?? EnsureEditorFiles(), "dict");
             _spell ??= new SpellChecker(folder);
 
@@ -527,6 +533,7 @@ public class MainWindow : Window
                 ["english"] = _spell.EnglishAvailable,
                 ["results"] = results,
             };
+            }
         }
         catch (Exception ex)
         {

@@ -12,7 +12,6 @@ import { host as api } from './host.js';
 import { preflight } from './preflight.js';
 import { writeShadow, readShadows, clearShadow } from './recovery.js';
 import { convertDocx } from './exportText.js';
-import { fixRtlListIndents, stripRtlListIndents } from './rtlIndent.js';
 import './app.css';
 
 function bytesToB64(bytes) {
@@ -329,34 +328,30 @@ export default function App() {
     [patchTab]
   );
 
-  /* A change before the document is armed is real only if the bytes differ. */
-  const checkFirstEdit = useCallback(async (tabId) => {
-    if (comparingRef.current.has(tabId)) return;
+  /* A change before the document is armed is real only if the text differs from what was
+     loaded. If the baseline is not there yet the check runs again rather than giving up. */
+  const checkFirstEdit = useCallback((tabId) => {
     const editor = editorsRef.current.get(tabId);
-    const baseline = baselineRef.current.get(tabId);
-    if (!editor || !baseline) return;
-    comparingRef.current.add(tabId);
+    if (!editor) return;
+    const readText = () => {
+      const paragraphs = editor.getParagraphs ? editor.getParagraphs() : [];
+      return paragraphs.map((p) => p.acceptedText ?? p.text ?? '').join('\n');
+    };
+    let baseline = baselineRef.current.get(tabId);
     try {
-      const buf = new Uint8Array(await editor.save());
-      let differs = buf.length !== baseline.length;
-      if (!differs) {
-        for (let i = 0; i < buf.length; i += 1) {
-          if (buf[i] !== baseline[i]) {
-            differs = true;
-            break;
-          }
-        }
+      if (baseline === undefined) {
+        baseline = readText();
+        baselineRef.current.set(tabId, baseline);
       }
-      if (differs) {
+      const current = readText();
+      if (current !== baseline) {
         armedRef.current.set(tabId, true);
         revisionRef.current += 1;
         markDirty(true, tabId);
         if (tabId === activeIdRef.current) scheduleStats();
       }
     } catch (err) {
-      /* a document that cannot be read yet stays unarmed */
-    } finally {
-      comparingRef.current.delete(tabId);
+      setTimeout(() => checkFirstEdit(tabId), 200);
     }
   }, [markDirty, scheduleStats]);
 
@@ -415,16 +410,16 @@ export default function App() {
   /* The bytes that reach the disk: whatever the editor produced, minus the rendering-only
      indents this app added when it opened the document. */
   const bytesForDisk = useCallback((tab, buf) => {
-    if (!tab || !tab.rtlAdded || !tab.rtlAdded.size) return new Uint8Array(buf);
-    const cleaned = stripRtlListIndents(tab.rtlAdded, new Uint8Array(buf));
-    return cleaned instanceof Uint8Array ? cleaned : new Uint8Array(cleaned);
+    // Nothing was edited: hand back the file that was opened, byte for byte.
+    if (tab && !tab.dirty && tab.bytes) {
+      return tab.bytes instanceof Uint8Array ? tab.bytes : new Uint8Array(tab.bytes);
+    }
+    return new Uint8Array(buf);
   }, []);
 
-  const prepareDocument = useCallback((bytes) => {
-    const fixed = fixRtlListIndents(bytes);
-    if (fixed.changed) document.body.dataset.rtlIndents = String(fixed.changed);
-    return fixed;
-  }, []);
+  /* The document is opened exactly as it is. Nothing done to make the page look right is
+     allowed to reach the file, so there is nothing to undo on the way out. */
+  const prepareDocument = useCallback((bytes) => ({ bytes, added: null }), []);
 
   const addTabWithDocument = useCallback(
     (doc) => {
@@ -728,11 +723,13 @@ export default function App() {
       for (const result of answer.results) {
         const paragraph = byKey.get(result.key);
         if (!paragraph) continue;
+        const source = String(paragraph.acceptedText ?? paragraph.text ?? '');
         for (const [start, length] of result.spans || []) {
-          const word = result.words && result.words.length ? null : null;
+          const word = source.slice(start, start + length);
+          if (ignoredRef.current.has(word)) continue;
           try {
             for (const range of acceptedTextRanges(paragraph, start, start + length)) {
-              ranges.push({ ...range, kind: 'spelling' });
+              ranges.push({ ...range, word, kind: 'spelling' });
             }
           } catch (err) {
             /* a range that cannot be placed is skipped */
@@ -750,11 +747,7 @@ export default function App() {
           .map(([word, count]) => ({ word, count }))
       );
 
-      const visible = ranges.filter((range) => {
-        const text = String(range.text || '');
-        return !ignoredRef.current.has(text);
-      });
-      editor.setHighlights('spelling', visible.length ? visible : []);
+      editor.setHighlights('spelling', ranges);
       setSpellReady(true);
       setSpellCount(total);
       document.body.dataset.spelling = String(total);
@@ -1088,7 +1081,13 @@ export default function App() {
         const marker = pane && pane.querySelector('.docx-list-marker');
         if (!marker) return '';
         const par = marker.closest('.docx-paragraph-fragment') || marker.parentElement;
-        return par.cloneNode(true).outerHTML.slice(0, 2000);
+        const lines = par.querySelectorAll('.layout-line');
+        const lineInfo = Array.from(lines).slice(0, 3).map((line) => ({
+          cls: line.className,
+          style: (line.getAttribute('style') || '').slice(0, 150),
+          position: getComputedStyle(line).position,
+        }));
+        return { lineInfo, children: Array.from(par.children).slice(0, 6).map((c) => c.className) };
       },
       listGeometry: () => {
         const pane = document.querySelector('.qalam-tab-pane:not([hidden])');
@@ -1411,6 +1410,34 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!location.search.includes('autotest=earlyedit')) return undefined;
+    let cancelled = false;
+    (async () => {
+      // Edit the moment the editor exists, before any settling timer would have run.
+      for (let i = 0; i < 200 && !getEditor(); i += 1) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      const editor = getEditor();
+      const out = {};
+      if (!editor) {
+        out.error = 'no editor';
+      } else {
+        try {
+          await window.__qalamTest.replaceText('left to right', 'EDITED IMMEDIATELY');
+        } catch (err) {
+          out.editError = String(err);
+        }
+        await new Promise((r) => setTimeout(r, 700));
+        out.dirty = tabsRef.current.map((tab) => tab.dirty);
+      }
+      if (!cancelled) document.body.dataset.earlyedit = JSON.stringify(out);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [getEditor]);
+
+  useEffect(() => {
     if (!location.search.includes('autotest=parshape')) return undefined;
     const timer = setTimeout(() => {
       document.body.dataset.parshape = JSON.stringify(window.__qalamTest.paragraphShape());
@@ -1564,7 +1591,7 @@ export default function App() {
                 </button>
               </span>
             ))}
-            {!spellWords.length && spellReady ? <span className="qalam-spell-ok">مفيش كلمات مش معروفة</span> : null}
+            {!spellWords.length && spellReady ? <span className="qalam-spell-ok">{t('spell.none')}</span> : null}
           </div>
           <details className="qalam-spell-dict">
             <summary>
@@ -1572,7 +1599,7 @@ export default function App() {
             </summary>
             <div className="qalam-spell-dict-body">
               {userWords.ar.length + userWords.en.length === 0 ? (
-                <span className="qalam-spell-ok">لسه مفيش كلمات مضافة.</span>
+                <span className="qalam-spell-ok">{t('spell.mineEmpty')}</span>
               ) : (
                 ['ar', 'en'].map((language) =>
                   userWords[language].map((word) => (
@@ -1617,14 +1644,19 @@ export default function App() {
                 // The editor reports a change while it mounts. Until an edit really changes
                 // the document, a change is checked against what was loaded, not trusted.
                 armedRef.current.set(tab.id, false);
-                setTimeout(() => {
-                  if (editorsRef.current.get(tab.id) === editor) {
-                    editor
-                      .save()
-                      .then((buf) => baselineRef.current.set(tab.id, new Uint8Array(buf)))
-                      .catch(() => {});
+                const takeBaseline = () => {
+                  try {
+                    const paragraphs = editor.getParagraphs ? editor.getParagraphs() : [];
+                    baselineRef.current.set(
+                      tab.id,
+                      paragraphs.map((p) => p.acceptedText ?? p.text ?? '').join('\n')
+                    );
+                  } catch (err) {
+                    baselineRef.current.delete(tab.id);
                   }
-                }, 50);
+                };
+                takeBaseline();
+                setTimeout(takeBaseline, 400);
                 setTimeout(refreshStats, 600);
               }}
               onChange={() => {
@@ -1800,7 +1832,7 @@ export default function App() {
         </span>
         <span className="qalam-status-mid">{busy ? t('status.working') : status}</span>
         <span className="qalam-status-stats">
-          {spellOn ? `${t('app.spell')} · ${spellCount} ${t('spell.count', { count: spellCount })} · ` : ''}
+          {spellOn ? `${t('spell.count', { count: spellCount })} · ` : ''}
           {stats.words} كلمة · {stats.chars} حرف · {stats.pages || 1} صفحة
         </span>
       </div>

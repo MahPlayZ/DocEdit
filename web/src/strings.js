@@ -79,6 +79,7 @@ export const STRINGS = {
     'templates.close': 'إغلاق',
 
     'spell.count': '{count} كلمة محتاجة مراجعة',
+    'spell.zero': 'مفيش كلمات محتاجة مراجعة',
     'spell.preparing': 'بيجهّز القاموس…',
     'spell.none': 'مفيش كلمات مش معروفة',
     'spell.ignore': 'تجاهل',
@@ -182,6 +183,7 @@ export const STRINGS = {
     'templates.close': 'Close',
 
     'spell.count': '{count} words need a look',
+    'spell.zero': 'Nothing to review',
     'spell.preparing': 'Loading the dictionary…',
     'spell.none': 'No unknown words',
     'spell.ignore': 'Ignore',
