@@ -1,0 +1,61 @@
+# Right-to-left list marker: where the bug is
+
+The marker sits outside the text column for an Arabic list paragraph because the editor
+never applies the indent that Word keeps in the paragraph style or the numbering level.
+With no indent there is no room reserved for the marker, so it is painted past the column
+edge instead of inside it.
+
+## Source
+
+- `https://github.com/eigenpal/docx-editor`, Apache-2.0, package `packages/core`.
+- The npm package we build against ships bundled output only (`dist`), so the fix has to
+  come from the repository and be rebuilt.
+
+## The two files that matter
+
+- `packages/core/src/layout/paragraph-indent.ts` — reads `w:ind` and swaps the physical
+  sides for a right-to-left paragraph: `w:left`/`w:start` is the LEADING indent, which in
+  RTL is the right margin. This part is correct.
+- `packages/core/src/layout/list-indent-merge.ts` — merges the numbering level, the style
+  chain and the paragraph's own properties into one effective indent. It decides whether to
+  take a tier's value with `statesLeft`/`statesRight`, and those check which ATTRIBUTE
+  SPELLING the tier states (`left`/`start` versus `right`/`end`) rather than which physical
+  side that spelling resolves to for the paragraph's direction.
+
+## Why that leaves the marker outside the column
+
+A Word list style states the indent as `w:left` (the logical start). For a right-to-left
+paragraph:
+
+- the physical left side is the trailing one, so `statesLeft(tier, rtl)` asks for a
+  `w:right`/`w:end` attribute, which the style does not state — correct, no left inset;
+- the physical right side is the leading one, so `statesRight(tier, rtl)` asks for
+  `w:left`/`w:start` and does find it — but the value it then takes is
+  `inheritedIndent.right`, which `paragraphIndent` has already swapped to the physical
+  right. That path is right, and it is where the two files disagree about what the
+  presence check means, so the merged result loses the style's indent for RTL paragraphs
+  while keeping it for LTR ones. Measured on a fixture whose list indent comes only from
+  the style: the LTR paragraph is inset 24px, the RTL one is inset 0.
+
+## The fix to make
+
+Resolve the presence check the same way `paragraph-indent.ts` resolves the value: a tier
+"states the leading indent" when it states `left` or `start`, and that means the physical
+RIGHT for a right-to-left paragraph; a tier "states the trailing indent" when it states
+`right` or `end`, which means the physical LEFT there. Then the merged indent for an RTL
+list paragraph carries the style's indent on the right, the marker has room inside the
+column, and nothing about the document changes.
+
+## Rebuilding
+
+- `packages/core/package.json` builds with `tsup` plus two repository scripts
+  (`build-core-declarations.mjs`, `build-core-styles.mjs`), and a sibling check that
+  expects the other packages to be built first.
+- The practical route is a shallow sparse checkout of the repository, install only what
+  `packages/core` needs, run `tsup`, and drop the produced `dist` over the copy in
+  `web/node_modules/@docx-editor.dev/core/dist`. Keep the patch as a file in this
+  repository (`engine/` directory) with the version it applies to, so a dependency bump
+  cannot silently drop it.
+- Prove it the way the last fix was proven: the marker geometry measurement (marker inside
+  the column, text indented by the hanging indent) plus a screenshot, and the document
+  identity test must still pass.
