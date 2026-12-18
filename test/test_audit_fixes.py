@@ -21,7 +21,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST = os.path.join(ROOT, "web", "dist")
 FIXTURES = os.path.join(ROOT, "test", "fixtures")
 OUT = os.path.join(ROOT, "test", "out")
-PORT = 8391
+def free_port():
+    import socket
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+PORT = free_port()
 CHROME = os.environ.get("CHROME", "google-chrome")
 
 

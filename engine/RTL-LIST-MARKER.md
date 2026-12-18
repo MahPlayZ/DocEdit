@@ -83,3 +83,34 @@ here is the size of the gap (18pt against 22.7pt), not the side and not a centim
 Reproducing it needs the document it was seen in, or its list formatting: the indent values
 on the paragraph, the style and the numbering level, and whether the list is RTL through
 `w:bidi` or through the numbering itself.
+
+## The document it was actually seen in (reproduced)
+
+`test/fixtures/ar-report-real.docx` reproduces it. Its list paragraphs are `List Bullet`
+with `w:bidi`, `w:jc="right"`, RTL runs and no direct `w:ind`, so the indent comes from the
+numbering level.
+
+What the two renderers do with that file:
+
+- LibreOffice: the text sits at the physical left and the bullet sits immediately to its
+  left, next to the words.
+- Warqly: the text sits at the physical left, and the bullet is painted at the right edge of
+  the paragraph box, at the hanging slot, with nothing under it.
+
+Measured in the app: paragraph box `[-224,328]`, marker `[345,352]`, first run `[101,140]`.
+The marker is 17px past the box's right edge while the text starts 200px to the left.
+
+Why: `w:jc="right"` on a right-to-left paragraph aligns the text at the trailing edge, which
+is the physical left, so the line moves there. The marker's slot is computed from the
+paragraph's indents only, and the alignment shift that would carry it along
+(`listMarkerAlignShift`) returns zero for a right-to-left paragraph by design.
+
+What was tried and did not work: letting that shift apply in both directions and subtracting
+it in the right-to-left branch, with the shift passed separately from the cell origin. The
+marker did not move, because the alignment offset for this paragraph is zero at the point
+the marker is published. The patch was reverted rather than shipped.
+
+Where to look next: the first line's own start rather than the paragraph's alignment field.
+The line record knows where the text actually began; the marker should be placed relative to
+that when the paragraph is right-to-left and its alignment moved the line away from the
+hanging slot.
