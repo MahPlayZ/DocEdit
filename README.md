@@ -45,6 +45,12 @@ DocEdit.exe --selftest
 
 النسخة دي أول بناء قابل للتجربة، مش منتج نهائي.
 
+### الرخصة
+
+المشروع ده تحت رخصة **GPL-3.0**. النص الكامل في [`LICENSE`](LICENSE).
+
+محرّك المستندات `@docx-editor.dev` تحت Apache-2.0، وهي متوافقة مع GPLv3، والتفاصيل في [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
 ### البناء من المصدر
 
 ```bash
@@ -104,6 +110,12 @@ Runs the checks that need no window and writes `%LOCALAPPDATA%\DocEdit\selftest.
 - Very large documents (hundreds of pages) will feel slow.
 
 This is an early build meant to be tried, not a finished product.
+
+### License
+
+This project is licensed under **GPL-3.0**. The full text is in [`LICENSE`](LICENSE).
+
+The document engine `@docx-editor.dev` is Apache-2.0, which is compatible with GPLv3. Details are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ### Build from source
 
