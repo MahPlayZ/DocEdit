@@ -41,6 +41,7 @@ DocEdit.exe --selftest
 
 ### اللي لسه مش موجود
 
+- **التدقيق الإملائي مش في النسخة دي.** المحرّك جاهز والقياس اتعمل (١.٧٩٪ من كلمات صفحة عربية حقيقية بتتعلّم، منهم كلمة واحدة غلط فعلاً)، بس تحميله جوه البرنامج لسه مش شغال، فمفيش زرار بيعمل حاجة. هيرجع أول ما يشتغل.
 - تتبع التغييرات والتعليقات.
 - مطابقة صفحة بصفحة لتخطيط Word بالظبط.
 - صيغ `.doc` القديمة و `.rtf`.
@@ -48,6 +49,16 @@ DocEdit.exe --selftest
 - الملفات الضخمة جداً (مئات الصفحات) هتبقى بطيئة.
 
 النسخة دي أول بناء قابل للتجربة، مش منتج نهائي.
+
+### النسخة ٠.٢.٠
+
+- أكتر من مستند مفتوح في تابات، كل واحد بتاريخ تراجع وحالة حفظ مستقلة.
+- نسخة احتياطية تلقائية كل ٣٠ ثانية، وبتترجع تعرض عليك في التشغيل اللي بعده لو البرنامج قفل قبل الحفظ.
+- تصدير PDF و Markdown و HTML، وطباعة.
+- أزرار رأس الصفحة والتذييل ورقم الصفحة، وبتتحفظ كأجزاء Word حقيقية.
+- قوالب: سيرة ذاتية، خطاب رسمي، تقرير مدرسي، ورقة بحثية، عربي وإنجليزي.
+- اختصارات Word نفسها.
+- التدقيق الإملائي مش في النسخة دي؛ التفاصيل تحت.
 
 ### الرخصة
 
@@ -111,6 +122,7 @@ Runs the checks that need no window and writes `%LOCALAPPDATA%\DocEdit\selftest.
 
 ### What does not work yet
 
+- **Spell checking is not in this version.** The engine works and the measurement is done (1.79% of the words on a page of real Arabic prose flagged, one of them a genuine false positive), but loading it inside the packaged app is not working yet, so there is no button that does nothing. It comes back when that works.
 - Tracked changes and comments.
 - Pixel-exact parity with Word page layout.
 - Legacy `.doc` and `.rtf`.
@@ -118,6 +130,16 @@ Runs the checks that need no window and writes `%LOCALAPPDATA%\DocEdit\selftest.
 - Very large documents (hundreds of pages) will feel slow.
 
 This is an early build meant to be tried, not a finished product.
+
+### v0.2.0
+
+- Several documents open at once in tabs, each with its own undo history and unsaved state.
+- An automatic shadow copy every 30 seconds, offered back on the next launch if the app closed before a save.
+- Export to PDF, Markdown and HTML, and printing.
+- Header, footer and page-number controls, saved as real Word header and footer parts.
+- Starter documents: CV, formal letter, school report and research paper, in Arabic and English.
+- Word's own keyboard shortcuts: Ctrl+B/I/U, Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y, Ctrl+A, Ctrl+F, Ctrl+S, Ctrl+Shift+S, Ctrl+P, Ctrl+O, Ctrl+N, Ctrl+W.
+- Spell checking is not in this version; see the list below.
 
 ### License
 
