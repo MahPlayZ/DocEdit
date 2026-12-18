@@ -1146,6 +1146,16 @@ export default function App() {
             runLeft: runRect ? Math.round(runRect.left) : null,
             runRight: runRect ? Math.round(runRect.right) : null,
             parText: par ? (par.textContent || '').slice(0, 10) : '',
+            /* Union of every run box on the line: where the ink actually is, so a marker's
+               position can be read against the text it belongs to instead of a single run. */
+            inkLeft: par
+              ? Math.round(Math.min(...Array.from(par.querySelectorAll('.layout-run-text')).map((r) => r.getBoundingClientRect().left)))
+              : null,
+            inkRight: par
+              ? Math.round(Math.max(...Array.from(par.querySelectorAll('.layout-run-text')).map((r) => r.getBoundingClientRect().right)))
+              : null,
+            runs: par ? par.querySelectorAll('.layout-run-text').length : 0,
+            align: par ? getComputedStyle(par).textAlign : null,
           };
         });
       },

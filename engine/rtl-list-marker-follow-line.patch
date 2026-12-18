@@ -1,0 +1,69 @@
+diff --git a/packages/core/src/layout/list-marker.ts b/packages/core/src/layout/list-marker.ts
+index 0fe58b2..0eb211a 100644
+--- a/packages/core/src/layout/list-marker.ts
++++ b/packages/core/src/layout/list-marker.ts
+@@ -170,6 +170,22 @@ export function markerLineStart(lines: readonly PendingLine[]): number | undefin
+   return lines.find((line) => !holdsOnlyPageBreak(line))?.start;
+ }
+ 
++/**
++ * The right edge of the first line's content: the rightmost span box, which on a right-to-left
++ * line is where the line STARTS. Undefined when the line holds no span to measure.
++ */
++function lineContentRight(line: {
++  readonly spans?: readonly { readonly box: LayoutBox }[];
++}): number | undefined {
++  let right: number | undefined;
++  for (const span of line.spans ?? []) {
++    const edge = span.box.x + span.box.width;
++    if (!Number.isFinite(edge)) continue;
++    if (right === undefined || edge > right) right = edge;
++  }
++  return right;
++}
++
+ /**
+  * The alignment offset of a list paragraph's first line, as its marker reads it. When the
+  * indents leave the line no room, its measure sits at the 1pt floor (`cellWidthAfterIndents`)
+@@ -204,7 +220,13 @@ export function listMarkerAlignShift(
+ export function publishListMarker(
+   item: ResolvedListItem | undefined,
+   measurer: TextMeasurer,
+-  firstLine: (LineMarkerDrop & { readonly box: LayoutBox; readonly baseline: number }) | undefined,
++  firstLine:
++    | (LineMarkerDrop & {
++        readonly box: LayoutBox;
++        readonly baseline: number;
++        readonly spans?: readonly { readonly box: LayoutBox }[];
++      })
++    | undefined,
+   originX = 0,
+   rtlExtent?: number,
+   resolvePictureBullet?: ListPictureBulletResolver
+@@ -221,7 +243,25 @@ export function publishListMarker(
+     firstLine.box.height
+   );
+   if (!box) return undefined;
+-  const x = originX + (rtlExtent === undefined ? box.x : rtlExtent - box.x - box.width);
++  // Where the marker goes.
++  //
++  // Left to right it sits in the hanging slot before the first line. Right to left the slot is
++  // measured from the other edge, and an alignment can move the line off it: `w:jc="right"` on a
++  // right-to-left paragraph aligns at the trailing edge, which is the physical left, and the
++  // marker was left behind at the right edge with nothing under it. A right-to-left line starts
++  // at its RIGHT edge, so when the line has moved the marker moves with it, keeping the slot's
++  // own distance from the paragraph edge (`box.x`), which is where Word and LibreOffice put it.
++  const slotX = rtlExtent === undefined ? box.x : rtlExtent - box.x - box.width;
++  let x = originX + slotX;
++  if (rtlExtent !== undefined) {
++    const lineEnd = lineContentRight(firstLine);
++    // The marker's own advance plus the hanging distance is the space it keeps from the text,
++    // the same space the slot gives it on a line that has not moved.
++    const gap = Math.max(0, item.indent.hanging - box.width);
++    if (lineEnd !== undefined && Math.abs(lineEnd + gap - slotX) > box.width) {
++      x = originX + lineEnd + gap;
++    }
++  }
+   // The image sits with its BOTTOM on the first line's baseline, which is where it belongs
+   // and why `firstLineMinimumBaseline` made the line tall enough for it.
+   const picBullet = item.picBullet;
