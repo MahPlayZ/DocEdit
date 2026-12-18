@@ -7,11 +7,11 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
-using DocEdit.Core;
+using Warqly.Core;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
-namespace DocEdit;
+namespace Warqly;
 
 /// <summary>
 /// The desktop shell: one WPF window that hosts the document editor and gives it
@@ -20,7 +20,7 @@ namespace DocEdit;
 /// </summary>
 public class MainWindow : Window
 {
-    private const string VirtualHost = "docedit.local";
+    private const string VirtualHost = "warqly.local";
     private const string WebView2Page = "https://developer.microsoft.com/microsoft-edge/webview2/";
 
     private readonly WebView2 _web = new();
@@ -38,7 +38,7 @@ public class MainWindow : Window
         _selfTest = selfTest;
         _selfTestReport = args.SkipWhile(a => a != "--selftest").Skip(1).FirstOrDefault(a => !a.StartsWith("--"));
 
-        Title = "DocEdit";
+        Title = "Warqly";
         Width = 1280;
         Height = 860;
         MinWidth = 860;
@@ -142,7 +142,7 @@ public class MainWindow : Window
                 MessageBox.Show(
                     this,
                     AppLog.Friendly(ex) + "\n\nالتفاصيل في:\n" + AppLog.LogPath,
-                    "DocEdit",
+                    "Warqly",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
             }
@@ -167,7 +167,7 @@ public class MainWindow : Window
             Directory.Delete(staging, true);
         }
 
-        using var resource = typeof(MainWindow).Assembly.GetManifestResourceStream("DocEdit.web.zip")
+        using var resource = typeof(MainWindow).Assembly.GetManifestResourceStream("Warqly.web.zip")
             ?? throw new InvalidOperationException("the built editor files are missing from this exe");
         using var archive = new ZipArchive(resource, ZipArchiveMode.Read);
         archive.ExtractToDirectory(staging);
@@ -184,7 +184,7 @@ public class MainWindow : Window
     private void ShowMissingRuntimeDialog()
     {
         var text =
-            "DocEdit محتاج مكوّن Microsoft Edge WebView2، وهو مكوّن مجاني من مايكروسوفت بيعرض صفحات الويب جوه البرنامج.\n" +
+            "Warqly محتاج مكوّن Microsoft Edge WebView2، وهو مكوّن مجاني من مايكروسوفت بيعرض صفحات الويب جوه البرنامج.\n" +
             "ويندوز 11 بيجي فيه جاهز، وويندوز 10 بيتثبت مع تحديثات Edge، لكن ممكن يكون ناقص على نسخ زي LTSC.\n\n" +
             "فيه طريقتين من مايكروسوفت:\n" +
             "• لو الجهاز متصل بالإنترنت: نزّل الـ Bootstrapper (ملف صغير) وشغّله، وهو بيكمّل التحميل بنفسه.\n" +
@@ -194,7 +194,7 @@ public class MainWindow : Window
             "تفتح الصفحة دلوقتي؟";
 
         var answer = MessageBox.Show(
-            this, text, "DocEdit — مكوّن مطلوب",
+            this, text, "Warqly — مكوّن مطلوب",
             MessageBoxButton.YesNo, MessageBoxImage.Warning);
 
         if (answer == MessageBoxResult.Yes)
@@ -286,7 +286,7 @@ public class MainWindow : Window
                 case "title":
                     {
                         var title = GetString(root, "value");
-                        Title = string.IsNullOrWhiteSpace(title) ? "DocEdit" : title + " — DocEdit";
+                        Title = string.IsNullOrWhiteSpace(title) ? "Warqly" : title + " — Warqly";
                         break;
                     }
 
@@ -593,7 +593,7 @@ public class MainWindow : Window
         var answer = MessageBox.Show(
             this,
             "فيه تعديلات مش متحفظة.\nتحفظ قبل ما تقفل؟",
-            "DocEdit",
+            "Warqly",
             MessageBoxButton.YesNoCancel,
             MessageBoxImage.Warning,
             MessageBoxResult.Yes);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare each original fixture with what DocEdit saved, feature by feature."""
+"""Compare each original fixture with what Warqly saved, feature by feature."""
 import json
 import os
 import re

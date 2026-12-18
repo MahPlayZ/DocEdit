@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text;
 using WeCantSpell.Hunspell;
 
-namespace DocEdit.Core;
+namespace Warqly.Core;
 
 /// <summary>
 /// Spell checking over the same Hunspell dictionaries the accuracy was measured with,

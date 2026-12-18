@@ -1,4 +1,4 @@
-# DocEdit
+# Warqly
 
 محرر مستندات Word خفيف لويندوز: يفتح ملفات `.docx` الحقيقية ويحفظها من غير ما يبوّظ التنسيق، ويدعم العربي من اليمين للشمال زي الإنجليزي.
 
@@ -8,9 +8,11 @@ A lightweight Word-like editor for Windows: opens real `.docx` files, edits them
 
 ## عربي
 
+**الاسم اتغيّر من DocEdit لـ Warqly.** بيانات البرنامج بقت في `%LOCALAPPDATA%\Warqly`. لو عندك فولدر قديم باسم `DocEdit`، البرنامج بينقله تلقائياً أول مرة، وبكده أي نسخة غير محفوظة كانت جواه هتتعرض عليك عادي. لو النقل فشل، بيكتب السبب في `log.txt` ومش بيمسح حاجة.
+
 ### التشغيل
 
-1. نزّل `DocEdit.exe`.
+1. نزّل `Warqly.exe`.
 2. دوس عليه دوبل كليك. مفيش تثبيت، ومفيش حاجة تتحمّل من النت.
 3. لو ظهرت رسالة بتقول إن مكوّن **WebView2** ناقص: ده مكوّن مجاني من مايكروسوفت، ويندوز 11 فيه جاهز، و Windows 10 LTSC غالباً لأ. نزّل `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` (حوالي 281 ميجا) وشغّله مرة واحدة، وبعدها البرنامج هيفتح عادي.
 
@@ -21,10 +23,10 @@ A lightweight Word-like editor for Windows: opens real `.docx` files, edits them
 ### فحص ذاتي
 
 ```
-DocEdit.exe --selftest
+Warqly.exe --selftest
 ```
 
-بيشغّل فحوصات من غير ما يفتح نافذة، ويكتب تقرير في `%LOCALAPPDATA%\DocEdit\selftest.json`. لو حصلت مشكلة على جهازك، ابعت الملف ده ومعاه `log.txt` من نفس الفولدر.
+بيشغّل فحوصات من غير ما يفتح نافذة، ويكتب تقرير في `%LOCALAPPDATA%\Warqly\selftest.json`. لو حصلت مشكلة على جهازك، ابعت الملف ده ومعاه `log.txt` من نفس الفولدر.
 
 ### اللي شغال دلوقتي
 
@@ -74,7 +76,7 @@ npm --prefix web install
 npm --prefix web run build
 
 # 2) البرنامج
-dotnet publish src/DocEdit.App -c Release -r win-x64 --self-contained -o release/win-x64
+dotnet publish src/Warqly.App -c Release -r win-x64 --self-contained -o release/win-x64
 ```
 
 محتاج .NET 8 SDK و Node 20+.
@@ -89,23 +91,25 @@ dotnet publish src/DocEdit.App -c Release -r win-x64 --self-contained -o release
 
 ## English
 
+**Renamed from DocEdit to Warqly.** App data now lives in `%LOCALAPPDATA%\Warqly`. If an old `DocEdit` folder exists, the app moves it across on first run, so a recovered document sitting in it is still offered back. If the move fails it writes the reason to `log.txt` and deletes nothing.
+
 ### If the runtime is missing
 
-DocEdit says so plainly and offers Microsoft's two documented routes: the small bootstrapper when the machine is online, or the offline installer when it is not. Both are on https://developer.microsoft.com/microsoft-edge/webview2/
+Warqly says so plainly and offers Microsoft's two documented routes: the small bootstrapper when the machine is online, or the offline installer when it is not. Both are on https://developer.microsoft.com/microsoft-edge/webview2/
 
 ### Self test
 
 ```
-DocEdit.exe --selftest
+Warqly.exe --selftest
 ```
 
-Runs the checks that need no window and writes `%LOCALAPPDATA%\DocEdit\selftest.json`. If something fails on your machine, that file and `log.txt` next to it say where.
+Runs the checks that need no window and writes `%LOCALAPPDATA%\Warqly\selftest.json`. If something fails on your machine, that file and `log.txt` next to it say where.
 
 ### Run it
 
-1. Download `DocEdit.exe`.
+1. Download `Warqly.exe`.
 2. Double-click it. Nothing to install, nothing downloaded at runtime.
-3. If it says the **WebView2** runtime is missing: that is a free Microsoft component. Windows 11 ships it; Windows 10 LTSC usually does not. Install `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` (about 281 MB) once, then start DocEdit again.
+3. If it says the **WebView2** runtime is missing: that is a free Microsoft component. Windows 11 ships it; Windows 10 LTSC usually does not. Install `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` (about 281 MB) once, then start Warqly again.
 
 ### What works today
 
@@ -152,7 +156,7 @@ The document engine `@docx-editor.dev` is Apache-2.0, which is compatible with G
 ```bash
 npm --prefix web install
 npm --prefix web run build
-dotnet publish src/DocEdit.App -c Release -r win-x64 --self-contained -o release/win-x64
+dotnet publish src/Warqly.App -c Release -r win-x64 --self-contained -o release/win-x64
 ```
 
 Needs the .NET 8 SDK and Node 20+.

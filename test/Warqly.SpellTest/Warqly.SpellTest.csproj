@@ -1,16 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <LangVersion>latest</LangVersion>
-    <AssemblyName>DocEdit.Core</AssemblyName>
-    <RootNamespace>DocEdit.Core</RootNamespace>
+    <AssemblyName>Warqly.SpellTest</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="WeCantSpell.Hunspell" Version="7.0.1" />
+    <ProjectReference Include="..\..\src\Warqly.Core\Warqly.Core.csproj" />
   </ItemGroup>
 
 </Project>

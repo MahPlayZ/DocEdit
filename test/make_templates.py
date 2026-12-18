@@ -114,7 +114,7 @@ def cv(path, is_rtl):
             for run in p.runs:
                 rtl_run(run)
         heading(doc, 'الخبرة والمشاريع', is_rtl=True, level=2)
-        para(doc, 'محرر مستندات DocEdit — برنامج ويندوز خفيف يفتح ويحفظ ملفات Word مع دعم العربية (٢٠٢٦).', is_rtl=True)
+        para(doc, 'محرر مستندات Warqly — برنامج ويندوز خفيف يفتح ويحفظ ملفات Word مع دعم العربية (٢٠٢٦).', is_rtl=True)
         para(doc, 'أداة تنظيم الملفات — تراقب مجلد التنزيلات وترتبه وتكشف المكرر (٢٠٢٥).', is_rtl=True)
         heading(doc, 'التعليم', is_rtl=True, level=2)
         para(doc, 'بكالوريوس هندسة الحاسبات، الجامعة — متوقع التخرج ٢٠٢٨.', is_rtl=True)
@@ -128,7 +128,7 @@ def cv(path, is_rtl):
         for item in ['C# and .NET 8, WPF desktop apps', 'JavaScript and React', 'Git and release management', 'SQLite and relational data', 'Interface design and typography']:
             doc.add_paragraph(item, style='List Bullet')
         heading(doc, 'Projects', level=2)
-        para(doc, 'DocEdit — a lightweight Windows document editor that opens and saves real Word files with full Arabic support (2026).')
+        para(doc, 'Warqly — a lightweight Windows document editor that opens and saves real Word files with full Arabic support (2026).')
         para(doc, 'Download organiser — watches a downloads folder, sorts it, finds duplicates (2025).')
         heading(doc, 'Education', level=2)
         para(doc, 'BSc Computer Engineering, University — expected 2028.')

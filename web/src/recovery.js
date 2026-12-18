@@ -4,7 +4,7 @@
  * person's file; restoring only puts the bytes back in the editor.
  */
 
-const DB_NAME = 'docedit-recovery';
+const DB_NAME = 'warqly-recovery';
 const STORE = 'shadow';
 const KEY = 'current';
 

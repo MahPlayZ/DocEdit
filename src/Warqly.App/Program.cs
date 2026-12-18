@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 
-namespace DocEdit;
+namespace Warqly;
 
 public static class Program
 {
@@ -23,7 +23,7 @@ public static class Program
             {
                 MessageBox.Show(
                     AppLog.Friendly(e.Exception),
-                    "DocEdit",
+                    "Warqly",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
             }
@@ -51,7 +51,7 @@ public static class Program
             AppLog.Write("startup failed", ex);
             if (!selfTest)
             {
-                MessageBox.Show(AppLog.Friendly(ex), "DocEdit", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(AppLog.Friendly(ex), "Warqly", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             Environment.Exit(1);
         }
@@ -61,19 +61,78 @@ public static class Program
 /// <summary>Logging and the plain-Arabic wording of failures.</summary>
 public static class AppLog
 {
+    private static string? _stateFolder;
+    private static bool _migrating;
+
+    /// <summary>
+    /// Where Warqly keeps its editor files, logs and the recovery copy. On the first run
+    /// after the rename, the old DocEdit folder is moved here so an unsaved document that
+    /// was sitting in it is still offered back.
+    /// </summary>
     public static string StateFolder()
     {
-        var dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "DocEdit");
+        if (_stateFolder is not null)
+        {
+            return _stateFolder;
+        }
+
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var dir = Path.Combine(local, "Warqly");
+        var legacy = Path.Combine(local, "DocEdit");
+
+        if (!Directory.Exists(dir) && Directory.Exists(legacy))
+        {
+            _migrating = true;
+            try
+            {
+                Directory.Move(legacy, dir);
+                Write("moved the old DocEdit folder to Warqly");
+            }
+            catch (Exception ex)
+            {
+                Write("could not move the old DocEdit folder", ex);
+                try
+                {
+                    CopyFolder(legacy, dir);
+                    Write("copied the old DocEdit folder to Warqly instead");
+                }
+                catch (Exception copyError)
+                {
+                    Write("could not copy the old DocEdit folder either", copyError);
+                }
+            }
+            finally
+            {
+                _migrating = false;
+            }
+        }
+
         Directory.CreateDirectory(dir);
+        _stateFolder = dir;
         return dir;
+    }
+
+    private static void CopyFolder(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var file in Directory.GetFiles(source))
+        {
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), true);
+        }
+        foreach (var folder in Directory.GetDirectories(source))
+        {
+            CopyFolder(folder, Path.Combine(destination, Path.GetFileName(folder)));
+        }
     }
 
     public static string LogPath => Path.Combine(StateFolder(), "log.txt");
 
     public static void Write(string message, Exception? error = null)
     {
+        if (_migrating)
+        {
+            return;
+        }
         try
         {
             var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {message}";

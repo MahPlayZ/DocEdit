@@ -72,7 +72,7 @@ def header_footer(path):
     header = section.header
     header.is_linked_to_previous = False
     hp = header.paragraphs[0]
-    hp.text = 'DocEdit header — رأس الصفحة'
+    hp.text = 'Warqly header — رأس الصفحة'
     hp.alignment = WD_ALIGN_PARAGRAPH.CENTER
     footer = section.footer
     footer.is_linked_to_previous = False
@@ -233,7 +233,7 @@ def encrypted():
         src = os.path.join(OUT, 'mixed-rtl.docx')
         dst = os.path.join(OUT, 'password.docx')
         with open(src, 'rb') as fin, open(dst, 'wb') as fout:
-            OOXMLFile(fin).encrypt('DocEdit-2026', fout)
+            OOXMLFile(fin).encrypt('Warqly-2026', fout)
         return os.path.exists(dst) and os.path.getsize(dst) > 0
     except Exception as exc:  # noqa: BLE001
         print('could not create the encrypted fixture:', exc)

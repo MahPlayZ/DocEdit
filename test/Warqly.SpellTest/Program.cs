@@ -2,12 +2,12 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using DocEdit.Core;
+using Warqly.Core;
 
 // Measures the spell checker on a page of real Arabic prose plus a few English sentences,
 // so the accuracy claim comes from the same code the app runs rather than from a demo.
 var root = AppContext.BaseDirectory;
-while (root is not null && !File.Exists(Path.Combine(root, "DocEdit.sln")))
+while (root is not null && !File.Exists(Path.Combine(root, "Warqly.sln")))
 {
     root = Path.GetDirectoryName(root.TrimEnd(Path.DirectorySeparatorChar));
 }

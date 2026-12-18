@@ -177,7 +177,7 @@ export function convertDocx(bytes) {
   const body_html = html.join('\n');
   const document_html = `<!doctype html>
 <html lang="ar" dir="auto">
-<head><meta charset="utf-8"><title>DocEdit export</title>
+<head><meta charset="utf-8"><title>Warqly export</title>
 <style>body{font-family:Calibri,Segoe UI,Arial,sans-serif;max-width:46em;margin:2em auto;line-height:1.6;padding:0 1em}
 table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:4px 8px}</style></head>
 <body>
