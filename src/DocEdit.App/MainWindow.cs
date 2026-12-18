@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
@@ -19,16 +20,21 @@ namespace DocEdit;
 public class MainWindow : Window
 {
     private const string VirtualHost = "docedit.local";
-    private const string RuntimeDownloadUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124701";
+    private const string WebView2Page = "https://developer.microsoft.com/microsoft-edge/webview2/";
 
     private readonly WebView2 _web = new();
     private readonly string? _startupFile;
+    private readonly bool _selfTest;
+    private readonly string? _selfTestReport;
     private bool _dirty;
     private bool _allowClose;
     private TaskCompletionSource<bool>? _saveRequest;
 
-    public MainWindow(string[] args)
+    public MainWindow(string[] args, bool selfTest = false)
     {
+        _selfTest = selfTest;
+        _selfTestReport = args.SkipWhile(a => a != "--selftest").Skip(1).FirstOrDefault(a => !a.StartsWith("--"));
+
         Title = "DocEdit";
         Width = 1280;
         Height = 860;
@@ -36,6 +42,17 @@ public class MainWindow : Window
         MinHeight = 560;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = System.Windows.Media.Brushes.White;
+
+        if (selfTest)
+        {
+            // Runs without showing anything to the person in front of the machine.
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = -6000;
+            Top = -6000;
+            Width = 1100;
+            Height = 800;
+            ShowInTaskbar = false;
+        }
 
         foreach (var arg in args)
         {
@@ -51,29 +68,6 @@ public class MainWindow : Window
         Closing += OnClosing;
     }
 
-    private static string StateFolder()
-    {
-        var dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "DocEdit");
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
-
-    private static void Log(string message)
-    {
-        try
-        {
-            File.AppendAllText(
-                Path.Combine(StateFolder(), "log.txt"),
-                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {message}{Environment.NewLine}");
-        }
-        catch
-        {
-            // logging must never take the app down
-        }
-    }
-
     private async Task InitializeEditorAsync()
     {
         string? browserVersion = null;
@@ -83,20 +77,24 @@ public class MainWindow : Window
         }
         catch (Exception ex)
         {
-            Log("WebView2 runtime check failed: " + ex.Message);
+            AppLog.Write("WebView2 runtime check failed", ex);
         }
 
         if (string.IsNullOrWhiteSpace(browserVersion))
         {
-            ShowMissingRuntimeDialog();
-            Application.Current.Shutdown();
+            AppLog.Write("WebView2 runtime is not installed");
+            if (!_selfTest)
+            {
+                ShowMissingRuntimeDialog();
+            }
+            Application.Current.Shutdown(2);
             return;
         }
 
         try
         {
             var webRoot = EnsureEditorFiles();
-            var userData = Path.Combine(StateFolder(), "WebView2");
+            var userData = Path.Combine(AppLog.StateFolder(), "WebView2");
             var environment = await CoreWebView2Environment.CreateAsync(null, userData);
             await _web.EnsureCoreWebView2Async(environment);
 
@@ -117,27 +115,41 @@ public class MainWindow : Window
                 e.Handled = true;
                 OpenExternal(e.Uri);
             };
+            core.NavigationCompleted += async (_, e) =>
+            {
+                if (!e.IsSuccess)
+                {
+                    AppLog.Write($"navigation failed: {e.WebErrorStatus}");
+                    return;
+                }
+                if (_selfTest)
+                {
+                    await RunSelfTestAsync(browserVersion);
+                }
+            };
 
             core.Navigate($"https://{VirtualHost}/index.html");
         }
         catch (Exception ex)
         {
-            Log("Editor failed to start: " + ex);
-            MessageBox.Show(
-                this,
-                "تعذّر تشغيل المحرر.\n\n" + ex.Message +
-                "\n\nالتفاصيل محفوظة في:\n" + Path.Combine(StateFolder(), "log.txt"),
-                "DocEdit",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
-            Application.Current.Shutdown();
+            AppLog.Write("editor failed to start", ex);
+            if (!_selfTest)
+            {
+                MessageBox.Show(
+                    this,
+                    AppLog.Friendly(ex) + "\n\nالتفاصيل في:\n" + AppLog.LogPath,
+                    "DocEdit",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+            Application.Current.Shutdown(1);
         }
     }
 
     private static string EnsureEditorFiles()
     {
         var version = typeof(MainWindow).Assembly.GetName().Version?.ToString() ?? "1.0.0.0";
-        var root = StateFolder();
+        var root = AppLog.StateFolder();
         var target = Path.Combine(root, "editor-" + version);
         var index = Path.Combine(target, "index.html");
         if (File.Exists(index))
@@ -168,12 +180,14 @@ public class MainWindow : Window
     private void ShowMissingRuntimeDialog()
     {
         var text =
-            "DocEdit محتاج مكوّن Microsoft Edge WebView2، وهو مكوّن مجاني من مايكروسوفت.\n" +
-            "ويندوز 11 بيجي فيه جاهز، لكن Windows 10 LTSC غالباً مش فيه.\n\n" +
-            "تفتح صفحة التنزيل دلوقتي؟\n" +
-            "لو الجهاز مش متصل بالإنترنت: نزّل الملف على جهاز تاني واسمه\n" +
-            "MicrosoftEdgeWebView2RuntimeInstallerX64.exe\n" +
-            "(حجمه حوالي 281 ميجا) وانقله بفلاشة وشغّله مرة واحدة.";
+            "DocEdit محتاج مكوّن Microsoft Edge WebView2، وهو مكوّن مجاني من مايكروسوفت بيعرض صفحات الويب جوه البرنامج.\n" +
+            "ويندوز 11 بيجي فيه جاهز، وويندوز 10 بيتثبت مع تحديثات Edge، لكن ممكن يكون ناقص على نسخ زي LTSC.\n\n" +
+            "فيه طريقتين من مايكروسوفت:\n" +
+            "• لو الجهاز متصل بالإنترنت: نزّل الـ Bootstrapper (ملف صغير) وشغّله، وهو بيكمّل التحميل بنفسه.\n" +
+            "• لو مش متصل: نزّل الـ Evergreen Standalone Installer (ملف أكبر) على جهاز تاني وانقله بفلاشة وشغّله مرة واحدة.\n\n" +
+            "الصفحة الرسمية فيها الاتنين، وبتحسّ بنفسها أنهي واحد يناسب جهازك:\n" +
+            WebView2Page + "\n\n" +
+            "تفتح الصفحة دلوقتي؟";
 
         var answer = MessageBox.Show(
             this, text, "DocEdit — مكوّن مطلوب",
@@ -181,7 +195,7 @@ public class MainWindow : Window
 
         if (answer == MessageBoxResult.Yes)
         {
-            OpenExternal(RuntimeDownloadUrl);
+            OpenExternal(WebView2Page);
         }
     }
 
@@ -193,31 +207,27 @@ public class MainWindow : Window
         }
         catch (Exception ex)
         {
-            Log("could not open " + url + ": " + ex.Message);
+            AppLog.Write("could not open " + url, ex);
         }
     }
 
     private async void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         string? id = null;
+        string? type = null;
         try
         {
             using var json = JsonDocument.Parse(e.WebMessageAsJson);
             var root = json.RootElement;
-            var type = GetString(root, "type");
+            type = GetString(root, "type");
             id = GetString(root, "id");
 
             switch (type)
             {
                 case "startup":
-                    if (_startupFile is null)
-                    {
-                        Reply(id, new Dictionary<string, object?> { ["ok"] = false });
-                    }
-                    else
-                    {
-                        Reply(id, ReadDocument(_startupFile));
-                    }
+                    Reply(id, _startupFile is null
+                        ? new Dictionary<string, object?> { ["ok"] = false }
+                        : ReadDocument(_startupFile));
                     break;
 
                 case "open":
@@ -227,8 +237,8 @@ public class MainWindow : Window
                 case "openPath":
                     {
                         var path = GetString(root, "path");
-                        Reply(id, path is null
-                            ? new Dictionary<string, object?> { ["ok"] = false, ["error"] = "no path" }
+                        Reply(id, string.IsNullOrWhiteSpace(path)
+                            ? Fail("no path")
                             : ReadDocument(path));
                         break;
                     }
@@ -261,19 +271,22 @@ public class MainWindow : Window
                     }
 
                 default:
-                    Log("unknown message type: " + type);
+                    AppLog.Write("unknown message type: " + type);
                     break;
             }
         }
         catch (Exception ex)
         {
-            Log("message handling failed: " + ex);
+            AppLog.Write($"message handling failed for '{type}'", ex);
             if (id is not null)
             {
-                Reply(id, new Dictionary<string, object?> { ["ok"] = false, ["error"] = ex.Message });
+                Reply(id, Fail(AppLog.Friendly(ex)));
             }
         }
     }
+
+    private static Dictionary<string, object?> Fail(string message) =>
+        new() { ["ok"] = false, ["error"] = message };
 
     private static string? GetString(JsonElement root, string name)
     {
@@ -285,10 +298,13 @@ public class MainWindow : Window
     private void Reply(string? id, Dictionary<string, object?> payload)
     {
         payload["id"] = id;
-        var json = JsonSerializer.Serialize(payload);
-        if (_web.CoreWebView2 is not null)
+        try
         {
-            _web.CoreWebView2.PostWebMessageAsJson(json);
+            _web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("could not answer the editor", ex);
         }
     }
 
@@ -306,112 +322,136 @@ public class MainWindow : Window
 
     private Dictionary<string, object?> OpenDocumentDialog()
     {
-        var dialog = new Microsoft.Win32.OpenFileDialog
+        try
         {
-            Title = "افتح مستند",
-            Filter = "مستندات Word (*.docx)|*.docx",
-            CheckFileExists = true,
-        };
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "افتح مستند",
+                Filter = "مستندات Word (*.docx)|*.docx",
+                CheckFileExists = true,
+            };
 
-        if (dialog.ShowDialog(this) != true)
-        {
-            return new Dictionary<string, object?> { ["ok"] = false };
+            if (dialog.ShowDialog(this) != true)
+            {
+                return new Dictionary<string, object?> { ["ok"] = false, ["canceled"] = true };
+            }
+
+            return ReadDocument(dialog.FileName);
         }
-
-        return ReadDocument(dialog.FileName);
+        catch (Exception ex)
+        {
+            AppLog.Write("open dialog failed", ex);
+            return Fail(AppLog.Friendly(ex));
+        }
     }
 
     private Dictionary<string, object?> SaveDocument(string? path, string? suggestedName, string? dataB64)
     {
         if (string.IsNullOrEmpty(dataB64))
         {
-            return new Dictionary<string, object?> { ["ok"] = false, ["error"] = "no document data" };
+            return Fail("no document data");
         }
 
-        var target = path;
-        if (string.IsNullOrEmpty(target))
+        try
         {
-            var dialog = new Microsoft.Win32.SaveFileDialog
+            var target = path;
+            if (string.IsNullOrEmpty(target))
             {
-                Title = "احفظ المستند",
-                Filter = "مستندات Word (*.docx)|*.docx",
-                FileName = string.IsNullOrWhiteSpace(suggestedName) ? "document.docx" : suggestedName,
-                DefaultExt = ".docx",
-                AddExtension = true,
-            };
+                var dialog = new Microsoft.Win32.SaveFileDialog
+                {
+                    Title = "احفظ المستند",
+                    Filter = "مستندات Word (*.docx)|*.docx",
+                    FileName = string.IsNullOrWhiteSpace(suggestedName) ? "document.docx" : suggestedName,
+                    DefaultExt = ".docx",
+                    AddExtension = true,
+                };
 
-            if (dialog.ShowDialog(this) != true)
-            {
-                return new Dictionary<string, object?> { ["ok"] = false, ["canceled"] = true };
+                if (dialog.ShowDialog(this) != true)
+                {
+                    return new Dictionary<string, object?> { ["ok"] = false, ["canceled"] = true };
+                }
+
+                target = dialog.FileName;
             }
 
-            target = dialog.FileName;
+            File.WriteAllBytes(target, Convert.FromBase64String(dataB64));
+            _dirty = false;
+            _saveRequest?.TrySetResult(true);
+            _saveRequest = null;
+
+            return new Dictionary<string, object?>
+            {
+                ["ok"] = true,
+                ["path"] = target,
+                ["name"] = Path.GetFileName(target),
+            };
         }
-
-        File.WriteAllBytes(target, Convert.FromBase64String(dataB64));
-        _dirty = false;
-        _saveRequest?.TrySetResult(true);
-        _saveRequest = null;
-
-        return new Dictionary<string, object?>
+        catch (Exception ex)
         {
-            ["ok"] = true,
-            ["path"] = target,
-            ["name"] = Path.GetFileName(target),
-        };
+            AppLog.Write("save failed", ex);
+            return Fail(AppLog.Friendly(ex));
+        }
     }
 
     private async Task<Dictionary<string, object?>> ExportPdfAsync(JsonElement root)
     {
-        var target = GetString(root, "path");
-        if (string.IsNullOrEmpty(target))
+        try
         {
-            var dialog = new Microsoft.Win32.SaveFileDialog
+            var target = GetString(root, "path");
+            if (string.IsNullOrEmpty(target))
             {
-                Title = "صدّر PDF",
-                Filter = "PDF (*.pdf)|*.pdf",
-                FileName = GetString(root, "suggestedName") ?? "document.pdf",
-                DefaultExt = ".pdf",
-                AddExtension = true,
-            };
+                var dialog = new Microsoft.Win32.SaveFileDialog
+                {
+                    Title = "صدّر PDF",
+                    Filter = "PDF (*.pdf)|*.pdf",
+                    FileName = GetString(root, "suggestedName") ?? "document.pdf",
+                    DefaultExt = ".pdf",
+                    AddExtension = true,
+                };
 
-            if (dialog.ShowDialog(this) != true)
-            {
-                return new Dictionary<string, object?> { ["ok"] = false, ["canceled"] = true };
+                if (dialog.ShowDialog(this) != true)
+                {
+                    return new Dictionary<string, object?> { ["ok"] = false, ["canceled"] = true };
+                }
+
+                target = dialog.FileName;
             }
 
-            target = dialog.FileName;
+            var settings = _web.CoreWebView2.Environment.CreatePrintSettings();
+            settings.ShouldPrintBackgrounds = true;
+            settings.ShouldPrintHeaderAndFooter = false;
+            settings.MarginTop = 0;
+            settings.MarginBottom = 0;
+            settings.MarginLeft = 0;
+            settings.MarginRight = 0;
+            settings.ScaleFactor = 1.0;
+
+            var width = GetNumber(root, "pageWidthInches");
+            var height = GetNumber(root, "pageHeightInches");
+            if (width is > 1 && height is > 1)
+            {
+                settings.PageWidth = width.Value;
+                settings.PageHeight = height.Value;
+            }
+
+            var printed = await _web.CoreWebView2.PrintToPdfAsync(target, settings);
+            if (!printed)
+            {
+                return Fail("تعذّر إنشاء ملف PDF.");
+            }
+
+            return new Dictionary<string, object?>
+            {
+                ["ok"] = true,
+                ["path"] = target,
+                ["name"] = Path.GetFileName(target),
+            };
         }
-
-        var settings = _web.CoreWebView2.Environment.CreatePrintSettings();
-        settings.ShouldPrintBackgrounds = true;
-        settings.ShouldPrintHeaderAndFooter = false;
-        settings.MarginTop = 0;
-        settings.MarginBottom = 0;
-        settings.MarginLeft = 0;
-        settings.MarginRight = 0;
-        settings.ScaleFactor = 1.0;
-
-        var width = GetNumber(root, "pageWidthInches");
-        var height = GetNumber(root, "pageHeightInches");
-        if (width is > 1 && height is > 1)
+        catch (Exception ex)
         {
-            settings.PageWidth = width.Value;
-            settings.PageHeight = height.Value;
+            AppLog.Write("pdf export failed", ex);
+            return Fail(AppLog.Friendly(ex));
         }
-
-        var printed = await _web.CoreWebView2.PrintToPdfAsync(target, settings);
-        if (!printed)
-        {
-            return new Dictionary<string, object?> { ["ok"] = false, ["error"] = "print failed" };
-        }
-
-        return new Dictionary<string, object?>
-        {
-            ["ok"] = true,
-            ["path"] = target,
-            ["name"] = Path.GetFileName(target),
-        };
     }
 
     private static double? GetNumber(JsonElement root, string name)
@@ -423,7 +463,7 @@ public class MainWindow : Window
 
     private async void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (_allowClose || !_dirty)
+        if (_allowClose || !_dirty || _selfTest)
         {
             return;
         }
@@ -475,5 +515,135 @@ public class MainWindow : Window
 
         var finished = await Task.WhenAny(_saveRequest.Task, Task.Delay(TimeSpan.FromMinutes(2)));
         return finished == _saveRequest.Task && _saveRequest.Task.Result;
+    }
+
+    /// <summary>
+    /// Runs the checks that do not need a person: the shell's own environment, then the
+    /// editor's in-page checks, and writes a report so a failure on his machine leaves evidence.
+    /// </summary>
+    private async Task RunSelfTestAsync(string? webView2Version)
+    {
+        var checks = new List<Dictionary<string, object?>>();
+        void Check(string name, bool ok, string detail) =>
+            checks.Add(new Dictionary<string, object?> { ["check"] = name, ["ok"] = ok, ["detail"] = detail });
+
+        Check("windows version", true, Environment.OSVersion.VersionString);
+        Check("64-bit process", Environment.Is64BitProcess, Environment.Is64BitProcess ? "x64" : "x86");
+        Check("dotnet runtime", true, Environment.Version.ToString());
+        Check("webview2 runtime", !string.IsNullOrWhiteSpace(webView2Version), webView2Version ?? "missing");
+        Check("app folder", true, AppContext.BaseDirectory);
+
+        try
+        {
+            var probe = Path.Combine(AppLog.StateFolder(), "write-probe.txt");
+            File.WriteAllText(probe, DateTime.Now.ToString("O"));
+            File.Delete(probe);
+            Check("local app data writable", true, AppLog.StateFolder());
+        }
+        catch (Exception ex)
+        {
+            Check("local app data writable", false, ex.Message);
+        }
+
+        var drive = FindGoogleDriveFolder();
+        Check("google drive folder", drive is not null, drive ?? "not found (optional)");
+
+        try
+        {
+            var editorRoot = EnsureEditorFiles();
+            Check("editor files unpacked", File.Exists(Path.Combine(editorRoot, "index.html")), editorRoot);
+        }
+        catch (Exception ex)
+        {
+            Check("editor files unpacked", false, ex.Message);
+        }
+
+        // The editor's own checks, run inside the page.
+        try
+        {
+            await Task.Delay(2500);
+            await _web.CoreWebView2.ExecuteScriptAsync(
+                "window.__selftestResult=null;if(window.__qalamTest){window.__qalamTest.selfTest().then(r=>{window.__selftestResult=r;});}else{window.__selftestResult=JSON.stringify({ok:false,results:[{name:'editor test hook',ok:false,detail:'missing'}]});}");
+
+            string? payload = null;
+            for (var attempt = 0; attempt < 40; attempt++)
+            {
+                var raw = await _web.CoreWebView2.ExecuteScriptAsync("window.__selftestResult || ''");
+                var value = JsonSerializer.Deserialize<string>(raw);
+                if (!string.IsNullOrEmpty(value))
+                {
+                    payload = value;
+                    break;
+                }
+                await Task.Delay(500);
+            }
+
+            if (payload is null)
+            {
+                Check("editor self test", false, "no answer from the editor");
+            }
+            else
+            {
+                using var parsed = JsonDocument.Parse(payload);
+                if (parsed.RootElement.TryGetProperty("results", out var results))
+                {
+                    foreach (var item in results.EnumerateArray())
+                    {
+                        Check(
+                            "editor: " + (item.TryGetProperty("name", out var n) ? n.GetString() : "check"),
+                            item.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True,
+                            item.TryGetProperty("detail", out var d) ? d.GetString() ?? "" : "");
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("self test failed", ex);
+            Check("editor self test", false, ex.Message);
+        }
+
+        var allOk = checks.All(c => c["ok"] is true);
+        var report = new Dictionary<string, object?>
+        {
+            ["generated"] = DateTime.Now.ToString("O"),
+            ["ok"] = allOk,
+            ["exe"] = Process.GetCurrentProcess().MainModule?.FileName,
+            ["checks"] = checks,
+        };
+
+        var target = _selfTestReport ?? Path.Combine(AppLog.StateFolder(), "selftest.json");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
+            File.WriteAllText(target, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+            AppLog.Write("self test written to " + target);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("could not write the self test report", ex);
+        }
+
+        _allowClose = true;
+        Application.Current.Shutdown(allOk ? 0 : 1);
+    }
+
+    private static string? FindGoogleDriveFolder()
+    {
+        try
+        {
+            var candidates = new[]
+            {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Google Drive"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "GoogleDrive"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "My Drive"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Drive"),
+            };
+            return candidates.FirstOrDefault(Directory.Exists);
+        }
+        catch
+        {
+            return null;
+        }
     }
 }

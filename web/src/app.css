@@ -189,3 +189,42 @@ body,
   border-color: #2f6feb;
   color: #fff;
 }
+
+.qalam-notice {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 40px;
+  margin-inline: auto;
+  width: max-content;
+  max-width: min(680px, 90vw);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  z-index: 60;
+}
+
+.qalam-notice--error {
+  background: #fdecec;
+  border: 1px solid #f2b8b5;
+  color: #7a1c1c;
+}
+
+.qalam-notice--info {
+  background: #eef4ff;
+  border: 1px solid #b9cdf5;
+  color: #1d3b7a;
+}
+
+.qalam-notice button {
+  background: transparent;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+  opacity: 0.7;
+}

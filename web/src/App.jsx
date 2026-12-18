@@ -5,6 +5,7 @@ import '@docx-editor.dev/core/styles/editor.css';
 import { ar } from '@docx-editor.dev/i18n/ar';
 import { BLANK_DOCX_B64 } from './blankDocx.js';
 import { host as api } from './host.js';
+import { preflight } from './preflight.js';
 import './app.css';
 
 function b64ToBytes(b64) {
@@ -241,6 +242,11 @@ export default function App() {
   const [findOpen, setFindOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ask, setAsk] = useState(null);
+  const [notice, setNoticeState] = useState(null);
+  const setNotice = useCallback((value) => {
+    setNoticeState(value);
+    if (value && value.text) document.body.dataset.lastNotice = value.text;
+  }, []);
 
   const editorRef = useRef(null);
   const docRef = useRef(doc);
@@ -250,6 +256,12 @@ export default function App() {
 
   docRef.current = doc;
 
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = setTimeout(() => setNotice(null), notice.kind === 'error' ? 12000 : 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   const confirmInApp = useCallback(
     (message) =>
       new Promise((resolve) => {
@@ -257,6 +269,32 @@ export default function App() {
       }),
     []
   );
+
+  const rejectOpen = useCallback((reason) => {
+    setNotice({ kind: 'error', text: reason });
+    setStatus('الملف ما اتفتحش');
+  }, []);
+
+  const watchOpenResult = useCallback((name) => {
+    setTimeout(() => {
+      const editor = editorRef.current;
+      if (!editor || !editor.snapshot) return;
+      let failure = null;
+      try {
+        const snap = editor.snapshot();
+        failure = snap && (snap.openFailure || snap.parseError);
+      } catch (err) {
+        failure = null;
+      }
+      if (failure) {
+        const code = failure.code || failure;
+        setNotice({
+          kind: 'error',
+          text: `الملف "${name}" ما اتفتحش (${code}). جرّب تفتحه في Word وتتأكد إنه سليم.`,
+        });
+      }
+    }, 3000);
+  }, []);
 
   const refreshStats = useCallback(() => {
     setStats(countStats(editorRef.current));
@@ -280,16 +318,27 @@ export default function App() {
     }
     const res = await api.open();
     if (!res || res.canceled) return;
+    const bytes = new Uint8Array(res.bytes);
+    const check = preflight(bytes);
+    if (!check.ok) {
+      rejectOpen(check.message);
+      return;
+    }
+    setBusy(true);
     keyRef.current += 1;
     setDoc({
       key: keyRef.current,
-      bytes: new Uint8Array(res.bytes),
+      bytes,
       path: res.path || null,
       name: res.name || 'مستند.docx',
     });
     markDirty(false);
     setStatus(`اتفتح ${res.name || ''}`);
-    setTimeout(refreshStats, 900);
+    watchOpenResult(res.name || '');
+    setTimeout(() => {
+      setBusy(false);
+      refreshStats();
+    }, 900);
   }, [markDirty, refreshStats]);
 
   const newFile = useCallback(async () => {
@@ -321,6 +370,10 @@ export default function App() {
           suggestedName: docRef.current.name || 'مستند.docx',
         });
         if (!res || res.canceled) {
+          if (res && res.error) {
+            setNotice({ kind: 'error', text: 'الحفظ فشل: ' + res.error });
+            setStatus('الحفظ فشل');
+          }
           if (api.reportSaveResult) api.reportSaveResult(false);
           return false;
         }
@@ -332,7 +385,8 @@ export default function App() {
         if (api.reportSaveResult) api.reportSaveResult(true);
         return true;
       } catch (err) {
-        setStatus('فشل الحفظ: ' + (err && err.message ? err.message : ''));
+        setNotice({ kind: 'error', text: 'الحفظ فشل: ' + (err && err.message ? err.message : 'خطأ غير معروف') });
+        setStatus('الحفظ فشل');
         if (api.reportSaveResult) api.reportSaveResult(false);
         return false;
       } finally {
@@ -357,7 +411,10 @@ export default function App() {
         pageHeightInches: size ? size.pageH / 96 : undefined,
       });
       if (res && !res.canceled) setStatus('اتصدّر PDF');
-      else if (res && res.error) setStatus('فشل تصدير PDF');
+      else if (res && res.error) {
+        setNotice({ kind: 'error', text: 'تصدير PDF فشل: ' + res.error });
+        setStatus('فشل تصدير PDF');
+      }
     } catch (err) {
       setStatus('فشل تصدير PDF');
     } finally {
@@ -412,6 +469,11 @@ export default function App() {
       try {
         const res = await api.startup();
         if (!alive || !res || res.canceled) return;
+        const startupCheck = preflight(new Uint8Array(res.bytes));
+        if (!startupCheck.ok) {
+          rejectOpen(startupCheck.message);
+          return;
+        }
         keyRef.current += 1;
         setDoc({
           key: keyRef.current,
@@ -478,6 +540,32 @@ export default function App() {
         cleanupPrint();
         return res;
       },
+      selfTest: async () => {
+        const results = [];
+        const add = (name, ok, detail) => results.push({ name, ok: Boolean(ok), detail: String(detail ?? '') });
+        const editor = editorRef.current;
+        add('editor mounted', Boolean(editor), editor ? 'instance present' : 'no editor instance');
+        if (editor) {
+          try {
+            const buf = await editor.save();
+            add('save returns a docx', buf && buf.byteLength > 1000, `${buf ? buf.byteLength : 0} bytes`);
+            const bytes = new Uint8Array(buf);
+            add('saved bytes are a zip', bytes[0] === 0x50 && bytes[1] === 0x4b, `first bytes ${bytes[0]},${bytes[1]}`);
+            const check = preflight(bytes);
+            add('saved file passes the open check', check.ok, check.ok ? 'accepted' : check.message);
+            const stats = countStats(editor);
+            add('page count readable', stats.pages > 0, `${stats.pages} pages, ${stats.words} words`);
+          } catch (err) {
+            add('save returns a docx', false, String(err));
+          }
+        }
+        const junk = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        const junkCheck = preflight(junk);
+        add('garbage is rejected', !junkCheck.ok, junkCheck.message || 'accepted, which is wrong');
+        const broken = preflight(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0]));
+        add('encrypted file is named as encrypted', !broken.ok && broken.message.includes('كلمة سر'), broken.message);
+        return JSON.stringify({ ok: results.every((r) => r.ok), results });
+      },
       stats: () => countStats(editorRef.current),
       state: () => ({ name: docRef.current.name, path: docRef.current.path, dirty: dirtyRef.current }),
     };
@@ -518,6 +606,75 @@ export default function App() {
     };
   }, []);
 
+  /* Test hook: open the current document, save it and post the bytes back. */
+  useEffect(() => {
+    const saveName = new URLSearchParams(location.search).get('save');
+    if (!saveName) return undefined;
+    let cancelled = false;
+    (async () => {
+      for (let i = 0; i < 150 && !editorRef.current; i += 1) {
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      await new Promise((r) => setTimeout(r, 1500));
+      const editor = editorRef.current;
+      if (!editor) {
+        document.body.dataset.saveResult = JSON.stringify({ error: 'no editor' });
+        return;
+      }
+      try {
+        const started = performance.now();
+        const buf = await editor.save();
+        const ms = Math.round(performance.now() - started);
+        const res = await fetch(`/save?name=${encodeURIComponent(saveName)}`, {
+          method: 'POST',
+          body: new Uint8Array(buf),
+        });
+        if (!cancelled) {
+          document.body.dataset.saveResult = JSON.stringify({
+            ms,
+            bytes: buf.byteLength,
+            status: res.status,
+          });
+        }
+      } catch (err) {
+        if (!cancelled) {
+          document.body.dataset.saveResult = JSON.stringify({ error: String(err) });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /* Test hook: record when the first page of the opened document painted. */
+  useEffect(() => {
+    if (!location.search.includes('open=')) return undefined;
+    const started = performance.now();
+    const timer = setInterval(() => {
+      if (document.querySelector('.docx-page')) {
+        document.body.dataset.pagesMs = String(Math.round(performance.now() - started));
+        clearInterval(timer);
+      }
+      if (performance.now() - started > 60000) clearInterval(timer);
+    }, 100);
+    return () => clearInterval(timer);
+  }, []);
+
+  /* Browser-side run of the same self test the desktop shell calls. */
+  useEffect(() => {
+    if (!location.search.includes('selftest=1')) return undefined;
+    const timer = setTimeout(async () => {
+      try {
+        const result = await window.__qalamTest.selfTest();
+        document.body.dataset.selftest = result;
+      } catch (err) {
+        document.body.dataset.selftest = JSON.stringify({ ok: false, results: [{ name: 'hook', ok: false, detail: String(err) }] });
+      }
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, []);
+
   const title = (doc.name || 'مستند.docx').replace(/\.docx$/i, '');
 
   useEffect(() => {
@@ -551,6 +708,7 @@ export default function App() {
           rulers
           onReady={(editor) => {
             editorRef.current = editor;
+            document.body.dataset.readyMs = String(Math.round(performance.now()));
             setTimeout(refreshStats, 600);
           }}
           onChange={() => {
@@ -581,6 +739,14 @@ export default function App() {
           )}
         />
       </div>
+      {notice && (
+        <div className={`qalam-notice qalam-notice--${notice.kind}`} dir="rtl" role="status">
+          <span>{notice.text}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="إغلاق">
+            ✕
+          </button>
+        </div>
+      )}
       {ask && (
         <div className="qalam-modal-backdrop">
           <div className="qalam-modal" dir="rtl">

@@ -14,6 +14,18 @@ A lightweight Word-like editor for Windows: opens real `.docx` files, edits them
 2. دوس عليه دوبل كليك. مفيش تثبيت، ومفيش حاجة تتحمّل من النت.
 3. لو ظهرت رسالة بتقول إن مكوّن **WebView2** ناقص: ده مكوّن مجاني من مايكروسوفت، ويندوز 11 فيه جاهز، و Windows 10 LTSC غالباً لأ. نزّل `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` (حوالي 281 ميجا) وشغّله مرة واحدة، وبعدها البرنامج هيفتح عادي.
 
+### لو المكوّن ناقص
+
+البرنامج بيقولك بوضوح لو WebView2 مش متثبت، وبيقدم طريقتين رسميتين من مايكروسوفت: ملف Bootstrapper صغير لو النت شغال، أو Offline Installer كبير لو الجهاز مش متصل. الصفحة الرسمية فيها الاتنين: https://developer.microsoft.com/microsoft-edge/webview2/
+
+### فحص ذاتي
+
+```
+DocEdit.exe --selftest
+```
+
+بيشغّل فحوصات من غير ما يفتح نافذة، ويكتب تقرير في `%LOCALAPPDATA%\DocEdit\selftest.json`. لو حصلت مشكلة على جهازك، ابعت الملف ده ومعاه `log.txt` من نفس الفولدر.
+
 ### اللي شغال دلوقتي
 
 - فتح وحفظ `.docx` (بما فيها العناوين والقوايم والجداول والصور والخطوط والألوان).
@@ -55,6 +67,18 @@ dotnet publish src/DocEdit.App -c Release -r win-x64 --self-contained -o release
 ---
 
 ## English
+
+### If the runtime is missing
+
+DocEdit says so plainly and offers Microsoft's two documented routes: the small bootstrapper when the machine is online, or the offline installer when it is not. Both are on https://developer.microsoft.com/microsoft-edge/webview2/
+
+### Self test
+
+```
+DocEdit.exe --selftest
+```
+
+Runs the checks that need no window and writes `%LOCALAPPDATA%\DocEdit\selftest.json`. If something fails on your machine, that file and `log.txt` next to it say where.
 
 ### Run it
 

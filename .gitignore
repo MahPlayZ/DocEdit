@@ -17,3 +17,19 @@ Thumbs.db
 # Local test output
 *.log
 test/out/
+
+# Generated test fixtures (make_fixtures.py builds them) and run output
+test/fixtures/heavy.docx
+test/fixtures/long.docx
+test/fixtures/merged-cells.docx
+test/fixtures/mixed-rtl.docx
+test/fixtures/nested-lists.docx
+test/fixtures/header-footer.docx
+test/fixtures/textbox.docx
+test/fixtures/footnote.docx
+test/fixtures/corrupt.docx
+test/fixtures/not-a-docx.docx
+test/fixtures/password.docx
+test/out/
+test/matrix.json
+test/fidelity.json
