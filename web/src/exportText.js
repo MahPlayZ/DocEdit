@@ -140,7 +140,7 @@ function inlineToHtml(markdown) {
     .replace(/\*(.+?)\*/g, '<em>$1</em>');
 }
 
-export function convertDocx(bytes) {
+export function convertDocx(bytes, fileName) {
   const entries = unzipSync(bytes);
   const xmlText = entries['word/document.xml'];
   if (!xmlText) throw new Error('no document.xml');
@@ -162,7 +162,8 @@ export function convertDocx(bytes) {
 
   const md = [];
   const html = [];
-  let htmlList = null;
+  const listStack = [];
+  const imageNames = new Set();
 
   const walk = (node) => {
     for (const el of node.children) {
@@ -179,12 +180,23 @@ export function convertDocx(bytes) {
           const marker = info.listKind === 'bullet' ? '-' : '1.';
           md.push(`${indent}${marker} ${text}`);
           const tag = info.listKind === 'bullet' ? 'ul' : 'ol';
-          if (htmlList !== tag) {
-            if (htmlList) html.push(`</${htmlList}>`);
-            html.push(`<${tag} dir="${info.bidi ? 'rtl' : 'ltr'}">`);
-            htmlList = tag;
+          const dirAttr = info.bidi ? ' dir="rtl"' : '';
+          const level = info.ilvl || 0;
+
+          // Nest the HTML lists the way the document nests them, not one flat list.
+          while (listStack.length > level + 1) {
+            html.push(`</li></${listStack.pop()}>`);
           }
-          html.push(`<li>${inlineToHtml(text)}</li>`);
+          if (listStack.length === level + 1 && listStack[listStack.length - 1] !== tag) {
+            html.push(`</li></${listStack.pop()}>`);
+          }
+          if (listStack.length === level) {
+            html.push(`<${tag}${dirAttr}>`);
+            listStack.push(tag);
+          } else if (listStack.length === level + 1) {
+            html.push('</li>');
+          }
+          html.push(`<li>${inlineToHtml(text)}`);
         } else if (text) {
           md.push(text);
           html.push(`<p dir="${info.bidi ? 'rtl' : 'ltr'}">${inlineToHtml(text)}</p>`);
@@ -192,8 +204,12 @@ export function convertDocx(bytes) {
           md.push('');
         }
         for (const image of info.images || []) {
-          md.push(`![](${image})`);
-          html.push(`<p><img src="${escapeHtml(image)}" alt="" style="max-width:100%"></p>`);
+          imageNames.add(image);
+          const folder = (fileName || 'export').replace(/\.[^.]+$/, '') + '.files/';
+          md.push(`![](${folder}${image.replace(/^media\//, '')})`);
+          html.push(
+            `<p><img src="${escapeHtml(folder + image.replace(/^media\//, ''))}" alt="" style="max-width:100%"></p>`
+          );
         }
       } else if (el.localName === 'tbl') {
         const table = tableToMarkdown(el, rels);
@@ -220,9 +236,14 @@ export function convertDocx(bytes) {
   };
 
   walk(body);
-  if (htmlList) {
-    html.push(`</${htmlList}>`);
-    htmlList = null;
+  while (listStack.length) {
+    html.push(`</li></${listStack.pop()}>`);
+  }
+
+  const media = [];
+  for (const name of imageNames) {
+    const entry = entries['word/' + name] || entries[name];
+    if (entry) media.push({ name: name.replace(/^media\//, ''), bytes: entry });
   }
 
   const markdown = md.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
@@ -237,5 +258,5 @@ ${body_html}
 </body>
 </html>
 `;
-  return { markdown, html: document_html };
+  return { markdown, html: document_html, media };
 }

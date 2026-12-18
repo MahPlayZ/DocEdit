@@ -40,7 +40,8 @@ public static class AtomicFile
                 }
 
                 File.Copy(full, backup, true);
-                File.Delete(full);
+                File.Move(temp, full, true);
+                return;
             }
 
             File.Move(temp, full);

@@ -86,12 +86,25 @@ function createWebViewBridge(core) {
       if (!res || !res.ok) return { canceled: true, error: res && res.error };
       return { canceled: false, path: res.path, name: res.name };
     },
+    async saveExport({ dataB64, suggestedName, kind, media }) {
+      const res = await call('saveAs', {
+        dataB64,
+        suggestedName: suggestedName || 'export',
+        kind: kind || 'txt',
+        media: media || [],
+      });
+      if (!res || !res.ok) return { canceled: true, error: res && res.error };
+      return { canceled: false, path: res.path, name: res.name, media: res.media, mediaFolder: res.mediaFolder };
+    },
     async print() {
       await call('print');
       return { ok: true };
     },
     async spellCheck(items) {
       return call('spell', { items });
+    },
+    async spellSuggest(word) {
+      return call('suggest', { word });
     },
     async userDictionary(payload) {
       return call('userdict', payload || {});
@@ -176,6 +189,9 @@ function createBrowserBridge() {
     },
     async spellCheck() {
       return { ok: false, results: [] };
+    },
+    async spellSuggest() {
+      return { ok: false, suggestions: [] };
     },
     async userDictionary() {
       return { ok: false, words: [] };

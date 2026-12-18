@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DocxEditor, useFonts } from '@docx-editor.dev/react';
 import { commandForSlot, acceptedTextRanges } from '@docx-editor.dev/core/editor';
-import { checkParagraphs, available as spellAvailable, userDictionary } from './spell.js';
+import { checkParagraphs, available as spellAvailable, userDictionary, misspelled } from './spell.js';
 import { packagedFonts } from '@docx-editor.dev/fonts';
 import '@docx-editor.dev/core/styles/editor.css';
 import { ar } from '@docx-editor.dev/i18n/ar';
@@ -12,8 +12,17 @@ import { host as api } from './host.js';
 import { preflight } from './preflight.js';
 import { writeShadow, readShadows, clearShadow } from './recovery.js';
 import { convertDocx } from './exportText.js';
-import { fixRtlListIndents } from './rtlIndent.js';
+import { fixRtlListIndents, stripRtlListIndents } from './rtlIndent.js';
 import './app.css';
+
+function bytesToB64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
 
 function b64ToBytes(b64) {
   const bin = atob(b64);
@@ -274,6 +283,7 @@ export default function App() {
   const [userWords, setUserWords] = useState({ ar: [], en: [] });
   const [userWordsPath, setUserWordsPath] = useState('');
   const ignoredRef = useRef(new Set());
+  const spellCacheRef = useRef(new Map());
 
   const setNotice = useCallback((value) => {
     setNoticeState(value);
@@ -281,6 +291,8 @@ export default function App() {
   }, []);
 
   const editorsRef = useRef(new Map());
+  const baselineRef = useRef(new Map());
+  const comparingRef = useRef(new Set());
   const armedRef = useRef(new Map());
   const revisionRef = useRef(0);
   const tabsRef = useRef(tabs);
@@ -316,6 +328,37 @@ export default function App() {
     },
     [patchTab]
   );
+
+  /* A change before the document is armed is real only if the bytes differ. */
+  const checkFirstEdit = useCallback(async (tabId) => {
+    if (comparingRef.current.has(tabId)) return;
+    const editor = editorsRef.current.get(tabId);
+    const baseline = baselineRef.current.get(tabId);
+    if (!editor || !baseline) return;
+    comparingRef.current.add(tabId);
+    try {
+      const buf = new Uint8Array(await editor.save());
+      let differs = buf.length !== baseline.length;
+      if (!differs) {
+        for (let i = 0; i < buf.length; i += 1) {
+          if (buf[i] !== baseline[i]) {
+            differs = true;
+            break;
+          }
+        }
+      }
+      if (differs) {
+        armedRef.current.set(tabId, true);
+        revisionRef.current += 1;
+        markDirty(true, tabId);
+        if (tabId === activeIdRef.current) scheduleStats();
+      }
+    } catch (err) {
+      /* a document that cannot be read yet stays unarmed */
+    } finally {
+      comparingRef.current.delete(tabId);
+    }
+  }, [markDirty, scheduleStats]);
 
   /* The shell needs one answer for the whole window: dirty if ANY tab is. */
   useEffect(() => {
@@ -369,10 +412,18 @@ export default function App() {
   );
 
   /* Every document is opened through here, so the right-to-left list fix applies once. */
+  /* The bytes that reach the disk: whatever the editor produced, minus the rendering-only
+     indents this app added when it opened the document. */
+  const bytesForDisk = useCallback((tab, buf) => {
+    if (!tab || !tab.rtlAdded || !tab.rtlAdded.size) return new Uint8Array(buf);
+    const cleaned = stripRtlListIndents(tab.rtlAdded, new Uint8Array(buf));
+    return cleaned instanceof Uint8Array ? cleaned : new Uint8Array(cleaned);
+  }, []);
+
   const prepareDocument = useCallback((bytes) => {
     const fixed = fixRtlListIndents(bytes);
     if (fixed.changed) document.body.dataset.rtlIndents = String(fixed.changed);
-    return fixed.bytes;
+    return fixed;
   }, []);
 
   const addTabWithDocument = useCallback(
@@ -389,9 +440,11 @@ export default function App() {
         }
       }
       tabSeq += 1;
+      const prepared = prepareDocument(doc.bytes);
       const tab = {
         id: `tab-${tabSeq}`,
-        bytes: prepareDocument(doc.bytes),
+        bytes: prepared.bytes,
+        rtlAdded: prepared.added,
         path: doc.path || null,
         name: doc.name || `${t('status.newDoc')}.docx`,
         dirty: false,
@@ -518,7 +571,7 @@ export default function App() {
       const revisionAtSave = revisionRef.current;
       try {
         const buf = await editor.save();
-        const bytes = new Uint8Array(buf);
+        const bytes = bytesForDisk(tab, buf);
         const target = saveAs ? null : tab.path;
         const res = await api.save({
           path: target,
@@ -606,16 +659,20 @@ export default function App() {
           return;
         }
         const buf = await editor.save();
-        const { markdown, html } = convertDocx(new Uint8Array(buf));
         const isMd = kind === 'md';
+        const { markdown, html, media } = convertDocx(new Uint8Array(buf), `${base}.${isMd ? 'md' : 'html'}`);
         const text = isMd ? markdown : html;
-        const res = await api.saveAs({
-          bytes: new TextEncoder().encode(text),
+        const res = await api.saveExport({
+          dataB64: bytesToB64(new TextEncoder().encode(text)),
           suggestedName: `${base}.${isMd ? 'md' : 'html'}`,
           kind,
+          media: (media || []).map((file) => ({
+            name: file.name,
+            dataB64: bytesToB64(file.bytes),
+          })),
         });
         if (res && !res.canceled) setStatus(isMd ? t('status.mdDone') : t('status.htmlDone'));
-        else if (res && res.error) setNotice({ kind: 'error', text: 'التصدير فشل: ' + res.error });
+        else if (res && res.error) setNotice({ kind: 'error', text: `${t('notice.exportFailed')}: ${res.error}` });
       } catch (err) {
         setNotice({ kind: 'error', text: t('notice.exportFailed') });
       } finally {
@@ -633,19 +690,38 @@ export default function App() {
       const paragraphs = editor.getParagraphs ? editor.getParagraphs() : [];
       const items = [];
       const byKey = new Map();
+      const cache = spellCacheRef.current;
+      const nextCache = new Map();
       paragraphs.forEach((paragraph, index) => {
         const text = paragraph.acceptedText ?? paragraph.text ?? '';
         if (!text || text.length < 2) return;
         const key = String(index);
-        items.push({ key, text });
         byKey.set(key, paragraph);
+        // Only paragraphs whose text changed go to the shell; the rest reuse the last answer.
+        const previous = cache.get(key);
+        if (previous && previous.text === text) {
+          nextCache.set(key, previous);
+        } else {
+          items.push({ key, text });
+          nextCache.set(key, { text, result: null });
+        }
       });
+      spellCacheRef.current = nextCache;
 
-      const answer = await checkParagraphs(items);
+      const answer = items.length ? await checkParagraphs(items) : { ok: true, results: [] };
       if (!answer.ok) {
         setSpellReady(false);
         return;
       }
+      for (const result of answer.results) {
+        const entry = spellCacheRef.current.get(result.key);
+        if (entry) entry.result = result;
+      }
+      const merged = [];
+      for (const entry of spellCacheRef.current.values()) {
+        if (entry.result) merged.push(entry.result);
+      }
+      answer.results = merged;
 
       const ranges = [];
       const found = new Map();
@@ -999,7 +1075,7 @@ export default function App() {
         const pane = document.querySelector('.qalam-tab-pane:not([hidden])');
         const marker = pane && pane.querySelector('.docx-list-marker');
         if (!marker) return '';
-        const par = marker.closest('.docx-paragraph');
+        const par = marker.closest('.docx-paragraph-fragment') || marker.parentElement;
         return par.cloneNode(true).outerHTML.slice(0, 2000);
       },
       listGeometry: () => {
@@ -1044,9 +1120,18 @@ export default function App() {
       },
       spellCheckText: async (text) => {
         const bad = await misspelled(text);
-        return { words: text.split(/\s+/).filter(Boolean).length, bad: bad.map((b) => b.word) };
+        return {
+          words: String(text || '').split(/\s+/).filter(Boolean).length,
+          bad: bad.map((entry) => (typeof entry === 'string' ? entry : entry.word)),
+        };
       },
-      spellState: () => ({ on: spellOn, ready: spellReady, count: spellCount }),
+      spellState: () => ({
+        on: spellOn,
+        ready: spellReady,
+        count: spellCount,
+        words: spellWords.length,
+        ignored: ignoredRef.current.size,
+      }),
       runSlot: (slot) => runSlot(slot),
       countBold: async () => {
         const editor = getEditor();
@@ -1114,8 +1199,13 @@ export default function App() {
       exportText: async () => {
         const editor = getEditor();
         const buf = await editor.save();
-        const out = convertDocx(new Uint8Array(buf));
-        return { markdown: out.markdown, htmlLength: out.html.length };
+        const out = convertDocx(new Uint8Array(buf), 'export.html');
+        return {
+          markdown: out.markdown,
+          html: out.html,
+          htmlLength: out.html.length,
+          media: (out.media || []).map((file) => ({ name: file.name, bytes: file.bytes.length })),
+        };
       },
       addTabFromUrl: async (url, name) => {
         const res = await fetch(url);
@@ -1236,7 +1326,7 @@ export default function App() {
         await new Promise((r) => setTimeout(r, 800));
         const editor = getEditor();
         const buf = await editor.save();
-        await fetch('/save?name=out-headers.docx', { method: 'POST', body: new Uint8Array(buf) });
+        await fetch('/save?name=out-headers.docx', { method: 'POST', body: bytesForDisk(tabsRef.current.find((item) => item.id === activeIdRef.current), buf) });
         document.body.dataset.headers = JSON.stringify(results);
       } catch (err) {
         document.body.dataset.headers = JSON.stringify({ error: String(err) });
@@ -1363,9 +1453,11 @@ export default function App() {
         const started = performance.now();
         const buf = await editor.save();
         const ms = Math.round(performance.now() - started);
+        const active = tabsRef.current.find((item) => item.id === activeIdRef.current);
+        const payload = bytesForDisk(active, buf);
         const res = await fetch(`/save?name=${encodeURIComponent(saveName)}`, {
           method: 'POST',
-          body: new Uint8Array(buf),
+          body: payload,
         });
         if (!cancelled) {
           document.body.dataset.saveResult = JSON.stringify({ ms, bytes: buf.byteLength, status: res.status });
@@ -1502,13 +1594,24 @@ export default function App() {
               onReady={(editor) => {
                 editorsRef.current.set(tab.id, editor);
                 document.body.dataset.readyMs = String(Math.round(performance.now()));
-                // The editor reports a change while it mounts; edits only count after that.
+                // The editor reports a change while it mounts. Until an edit really changes
+                // the document, a change is checked against what was loaded, not trusted.
                 armedRef.current.set(tab.id, false);
-                setTimeout(() => armedRef.current.set(tab.id, true), 1500);
+                setTimeout(() => {
+                  if (editorsRef.current.get(tab.id) === editor) {
+                    editor
+                      .save()
+                      .then((buf) => baselineRef.current.set(tab.id, new Uint8Array(buf)))
+                      .catch(() => {});
+                  }
+                }, 50);
                 setTimeout(refreshStats, 600);
               }}
               onChange={() => {
-                if (!armedRef.current.get(tab.id)) return;
+                if (!armedRef.current.get(tab.id)) {
+                  checkFirstEdit(tab.id);
+                  return;
+                }
                 revisionRef.current += 1;
                 if (!tabsRef.current.find((t) => t.id === tab.id)?.dirty) markDirty(true, tab.id);
                 if (tab.id === activeIdRef.current) scheduleStats();

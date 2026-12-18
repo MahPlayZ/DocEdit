@@ -38,3 +38,10 @@ export async function suggest(word) {
   const res = await host.spellSuggest(word);
   return (res && res.suggestions) || [];
 }
+
+/** The flagged words in a single piece of text, for tests and the suggestion popover. */
+export async function misspelled(text) {
+  const answer = await checkParagraphs([{ key: 'one', text: String(text || '') }]);
+  const result = (answer.results || []).find((entry) => entry.key === 'one');
+  return (result && result.words) || [];
+}

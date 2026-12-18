@@ -262,11 +262,26 @@ public class MainWindow : Window
                     Reply(id, SaveExport(
                         GetString(root, "dataB64"),
                         GetString(root, "suggestedName"),
-                        GetString(root, "kind")));
+                        GetString(root, "kind"),
+                        root.TryGetProperty("media", out var mediaItems) ? mediaItems : null));
                     break;
 
                 case "spell":
-                    Reply(id, CheckSpelling(root));
+                    var spellRoot = root.Clone();
+                    _ = Task.Run(() =>
+                    {
+                        var answer = CheckSpelling(spellRoot);
+                        Dispatcher.BeginInvoke(new Action(() => Reply(id, answer)));
+                    });
+                    break;
+
+                case "suggest":
+                    var word = GetString(root, "word") ?? string.Empty;
+                    _ = Task.Run(() =>
+                    {
+                        var answer = Suggest(word);
+                        Dispatcher.BeginInvoke(new Action(() => Reply(id, answer)));
+                    });
                     break;
 
                 case "userdict":
@@ -449,6 +464,26 @@ public class MainWindow : Window
     /// not known, as offsets inside each paragraph. Runs on the shell's thread pool so typing
     /// never waits for it.
     /// </summary>
+    private Dictionary<string, object?> Suggest(string word)
+    {
+        try
+        {
+            var folder = Path.Combine(_editorRoot ?? EnsureEditorFiles(), "dict");
+            _spell ??= new SpellChecker(folder);
+            return new Dictionary<string, object?>
+            {
+                ["ok"] = true,
+                ["word"] = word,
+                ["suggestions"] = _spell.Suggest(word).Take(8).ToList(),
+            };
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("suggest failed", ex);
+            return Fail(AppLog.Friendly(ex));
+        }
+    }
+
     private Dictionary<string, object?> CheckSpelling(JsonElement root)
     {
         try
@@ -537,7 +572,7 @@ public class MainWindow : Window
     }
 
     /// <summary>Writes Markdown or HTML, which the editor produced itself.</summary>
-    private Dictionary<string, object?> SaveExport(string? dataB64, string? suggestedName, string? kind)
+    private Dictionary<string, object?> SaveExport(string? dataB64, string? suggestedName, string? kind, JsonElement? media = null)
     {
         if (string.IsNullOrEmpty(dataB64))
         {
@@ -554,7 +589,7 @@ public class MainWindow : Window
             };
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "صدّر الملف",
+                Title = "Export",
                 Filter = filter,
                 FileName = string.IsNullOrWhiteSpace(suggestedName) ? "export" : suggestedName,
                 AddExtension = true,
@@ -565,12 +600,39 @@ public class MainWindow : Window
                 return new Dictionary<string, object?> { ["ok"] = false, ["canceled"] = true };
             }
 
-            File.WriteAllBytes(dialog.FileName, Convert.FromBase64String(dataB64));
+            AtomicFile.Write(dialog.FileName, Convert.FromBase64String(dataB64));
+
+            // Images travel with the export: a folder beside the file, never a dangling link.
+            var written = new List<string>();
+            if (media is { ValueKind: JsonValueKind.Array } files && files.GetArrayLength() > 0)
+            {
+                var folder = Path.Combine(
+                    Path.GetDirectoryName(dialog.FileName) ?? ".",
+                    Path.GetFileNameWithoutExtension(dialog.FileName) + ".files");
+                Directory.CreateDirectory(folder);
+                foreach (var file in files.EnumerateArray())
+                {
+                    var name = file.TryGetProperty("name", out var n) ? n.GetString() : null;
+                    var data = file.TryGetProperty("dataB64", out var d) ? d.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(name) || string.IsNullOrEmpty(data))
+                    {
+                        continue;
+                    }
+                    var target = Path.Combine(folder, Path.GetFileName(name));
+                    AtomicFile.Write(target, Convert.FromBase64String(data));
+                    written.Add(Path.GetFileName(target));
+                }
+            }
+
             return new Dictionary<string, object?>
             {
                 ["ok"] = true,
                 ["path"] = dialog.FileName,
                 ["name"] = Path.GetFileName(dialog.FileName),
+                ["media"] = written,
+                ["mediaFolder"] = written.Count > 0
+                    ? Path.GetFileNameWithoutExtension(dialog.FileName) + ".files"
+                    : null,
             };
         }
         catch (Exception ex)

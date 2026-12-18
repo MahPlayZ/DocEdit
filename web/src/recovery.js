@@ -35,6 +35,37 @@ export async function writeShadow(key, record) {
   }
 }
 
+/* The build before the rename wrote its recovery copy to a database called
+ * docedit-recovery. Anything left there is brought across once, so a document that was
+ * waiting to be recovered is not lost by the upgrade. */
+async function importLegacyShadows() {
+  try {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('docedit-recovery', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+      request.onupgradeneeded = () => {
+        const opened = request.result;
+        if (!opened.objectStoreNames.contains(STORE)) opened.createObjectStore(STORE);
+      };
+    });
+    if (!db.objectStoreNames.contains(STORE)) {
+      db.close();
+      return [];
+    }
+    const values = await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readonly');
+      const request = tx.objectStore(STORE).getAll();
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return values.filter((value) => value && value.bytes);
+  } catch (err) {
+    return [];
+  }
+}
+
 export async function readShadows() {
   try {
     const db = await openDb();
@@ -45,6 +76,16 @@ export async function readShadows() {
       request.onerror = () => reject(request.error);
     });
     db.close();
+
+    if (!values.length) {
+      const legacy = await importLegacyShadows();
+      for (const record of legacy) {
+        const key = record.path ? `path:${record.path}` : `legacy:${record.savedAt || Date.now()}`;
+        await writeShadow(key, record);
+        values.push({ ...record, key });
+      }
+    }
+
     return values.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
   } catch (err) {
     return [];

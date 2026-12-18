@@ -37,12 +37,13 @@ Warqly.exe --selftest
 - أكتر من مستند مفتوح في نفس الوقت، كل واحد بتاريخ تراجع مستقل.
 - نسخة احتياطية تلقائية كل ٣٠ ثانية، ولو البرنامج قفل قبل الحفظ بيسألك تفتحها.
 - قوالب جاهزة بمحتوى حقيقي: سيرة ذاتية، خطاب رسمي، تقرير مدرسي، ورقة بحثية، عربي وإنجليزي.
-- تصدير PDF.
+- تصدير PDF و Markdown و HTML، وطباعة.
+- تدقيق إملائي عربي وإنجليزي، بتقدر تتجاهل الكلمة أو تضيفها لقاموسك.
+- لغة الواجهة عربي أو إنجليزي، ولغة المستند واتجاهه مش بيتأثروا بيها.
 - العربي من اليمين للشمال.
 
 ### اللي لسه مش موجود
 
-- **التدقيق الإملائي مش في النسخة دي.** المحرّك جاهز والقياس اتعمل (١.٧٩٪ من كلمات صفحة عربية حقيقية بتتعلّم، منهم كلمة واحدة غلط فعلاً)، بس تحميله جوه البرنامج لسه مش شغال، فمفيش زرار بيعمل حاجة. هيرجع أول ما يشتغل.
 - تتبع التغييرات والتعليقات.
 - مطابقة صفحة بصفحة لتخطيط Word بالظبط.
 - صيغ `.doc` القديمة و `.rtf`.
@@ -50,6 +51,11 @@ Warqly.exe --selftest
 - الملفات الضخمة جداً (مئات الصفحات) هتبقى بطيئة.
 
 النسخة دي أول بناء قابل للتجربة، مش منتج نهائي.
+
+### النسخة ٠.٤.٠
+
+- زرار لغة الواجهة: عربي أو إنجليزي، بيتحفظ بين التشغيلات. الجهاز العربي بيبدأ عربي وغيره بيبدأ إنجليزي. لغة المستند نفسه واتجاهه مش بيتأثروا بالتبديل.
+- الكلمة اللي التدقيق بيعلّم عليها بقى ليها «تجاهل» و«أضف للقاموس»، والكلمات المضافة بتتحفظ في `%LOCALAPPDATA%\Warqly` وباينالك تقدر تشيلها.
 
 ### النسخة ٠.٣.٠
 
@@ -71,7 +77,6 @@ Warqly.exe --selftest
 - أزرار رأس الصفحة والتذييل ورقم الصفحة، وبتتحفظ كأجزاء Word حقيقية.
 - قوالب: سيرة ذاتية، خطاب رسمي، تقرير مدرسي، ورقة بحثية، عربي وإنجليزي.
 - اختصارات Word نفسها.
-- التدقيق الإملائي مش في النسخة دي؛ التفاصيل تحت.
 
 ### الرخصة
 
@@ -131,12 +136,13 @@ Runs the checks that need no window and writes `%LOCALAPPDATA%\Warqly\selftest.j
 - Several documents open at once, each with its own undo history.
 - An automatic shadow copy every 30 seconds, offered back on the next launch if the app closed before a save.
 - Starter documents with real content: CV, formal letter, school report, research paper, in Arabic and English.
-- PDF export.
+- Export to PDF, Markdown and HTML, and printing.
+- Spell checking in Arabic and English, with ignore and add-to-dictionary.
+- An interface language switch, Arabic or English; the document's own language and direction are untouched.
 - Arabic right-to-left.
 
 ### What does not work yet
 
-- **Spell checking is not in this version.** The engine works and the measurement is done (1.79% of the words on a page of real Arabic prose flagged, one of them a genuine false positive), but loading it inside the packaged app is not working yet, so there is no button that does nothing. It comes back when that works.
 - Tracked changes and comments.
 - Pixel-exact parity with Word page layout.
 - Legacy `.doc` and `.rtf`.
@@ -144,6 +150,11 @@ Runs the checks that need no window and writes `%LOCALAPPDATA%\Warqly\selftest.j
 - Very large documents (hundreds of pages) will feel slow.
 
 This is an early build meant to be tried, not a finished product.
+
+### v0.4.0
+
+- An interface language switch, Arabic or English, remembered between runs. A machine set to Arabic starts in Arabic, anything else in English. The document's own language and direction are never touched by the switch.
+- A word the checker flags can be dismissed: ignore it, or add it to your own dictionary. Added words are kept in `%LOCALAPPDATA%\Warqly`, listed in the app, and removable.
 
 ### v0.3.0
 
@@ -165,7 +176,6 @@ This is an early build meant to be tried, not a finished product.
 - Header, footer and page-number controls, saved as real Word header and footer parts.
 - Starter documents: CV, formal letter, school report and research paper, in Arabic and English.
 - Word's own keyboard shortcuts: Ctrl+B/I/U, Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y, Ctrl+A, Ctrl+F, Ctrl+S, Ctrl+Shift+S, Ctrl+P, Ctrl+O, Ctrl+N, Ctrl+W.
-- Spell checking is not in this version; see the list below.
 
 ### License
 

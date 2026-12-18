@@ -73,6 +73,45 @@ function numberingIndents(numberingXml) {
   return map;
 }
 
+/**
+ * Undo exactly what normalizeRtlListIndents added, in the bytes that come back from the
+ * editor. The document that reaches the disk is the document that was opened: the indent
+ * only ever existed to make the rendering correct.
+ */
+export function stripRtlListIndents(added, savedBytes) {
+  if (!added || !added.size) return savedBytes;
+  try {
+    const entries = unzipSync(savedBytes, { filter: (f) => f.name === 'word/document.xml' });
+    const xml = entries['word/document.xml'];
+    if (!xml) return savedBytes;
+    const doc = new DOMParser().parseFromString(strFromU8(xml), 'application/xml');
+    const body = doc.getElementsByTagNameNS(W, 'body')[0];
+    if (!body) return savedBytes;
+
+    const paragraphs = Array.from(body.getElementsByTagNameNS(W, 'p'));
+    let changed = 0;
+    for (const [index, wanted] of added) {
+      const par = paragraphs[index];
+      if (!par) continue;
+      const pPr = child(par, 'pPr');
+      const ind = child(pPr, 'ind');
+      if (!ind) continue;
+      const left = attr(ind, 'left');
+      const hanging = attr(ind, 'hanging');
+      if (String(left) !== String(wanted.left) || String(hanging) !== String(wanted.hanging)) continue;
+      pPr.removeChild(ind);
+      changed += 1;
+    }
+    if (!changed) return savedBytes;
+
+    const rebuilt = unzipSync(savedBytes);
+    rebuilt['word/document.xml'] = strToU8(new XMLSerializer().serializeToString(doc));
+    return zipSync(rebuilt, { level: 6 });
+  } catch (err) {
+    return savedBytes;
+  }
+}
+
 export function fixRtlListIndents(bytes) {
   try {
     const entries = unzipSync(bytes, {
@@ -95,7 +134,10 @@ export function fixRtlListIndents(bytes) {
     );
 
     let changed = 0;
-    for (const par of body.getElementsByTagNameNS(W, 'p')) {
+    const added = new Map();
+    const allParagraphs = Array.from(body.getElementsByTagNameNS(W, 'p'));
+    for (let index = 0; index < allParagraphs.length; index += 1) {
+      const par = allParagraphs[index];
       const pPr = child(par, 'pPr');
       if (!pPr) continue;
       const bidi = child(pPr, 'bidi');
@@ -127,15 +169,19 @@ export function fixRtlListIndents(bytes) {
       if (effective.hanging !== null) ind.setAttributeNS(W, 'w:hanging', String(effective.hanging));
       else if (effective.firstLine !== null) ind.setAttributeNS(W, 'w:firstLine', String(effective.firstLine));
       pPr.appendChild(ind);
+      added.set(index, {
+        left: effective.left !== null ? effective.left : null,
+        hanging: effective.hanging !== null ? effective.hanging : null,
+      });
       changed += 1;
     }
 
-    if (!changed) return { bytes, changed: 0 };
+    if (!changed) return { bytes, changed: 0, added };
 
     const rebuilt = unzipSync(bytes);
     rebuilt['word/document.xml'] = strToU8(new XMLSerializer().serializeToString(doc));
     const out = zipSync(rebuilt, { level: 6 });
-    return { bytes: out, changed };
+    return { bytes: out, changed, added };
   } catch (err) {
     return { bytes, changed: 0, error: String(err) };
   }
