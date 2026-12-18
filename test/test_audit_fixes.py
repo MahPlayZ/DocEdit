@@ -96,7 +96,7 @@ def main():
             os.remove(multi)
         profile = tempfile.mkdtemp(prefix="warqly-multi-")
         try:
-            html = run_page("open=fixtures/mixed-rtl.docx&autotest=doublesave", budget_ms=35000, profile=profile)
+            html = run_page("open=fixtures/mixed-rtl.docx&autotest=doublesave", budget_ms=40000, profile=profile)
         finally:
             shutil.rmtree(profile, ignore_errors=True)
         raw = attribute(html, "doublesave")
@@ -108,6 +108,16 @@ def main():
         print(("PASS " if keeps else "FAIL ") + f"an edit survives three saves in a row ({result})")
         if not keeps:
             failures.append("repeated saves: the file no longer holds the edit")
+
+        # 4. a save leaves the tab clean and leaves no recovery copy behind
+        clean = bool(result and result.get("dirtyAfterSave") and not any(result["dirtyAfterSave"]))
+        no_shadow = bool(result and result.get("shadows") == 0)
+        print(("PASS " if clean else "FAIL ") + "a save leaves the document clean")
+        print(("PASS " if no_shadow else "FAIL ") + "a saved document writes no recovery copy")
+        if not clean:
+            failures.append("clean after save: the tab stayed dirty")
+        if not no_shadow:
+            failures.append("recovery after save: a shadow copy appeared for an unedited document")
     finally:
         server.terminate()
         try:

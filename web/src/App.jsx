@@ -410,9 +410,11 @@ export default function App() {
   /* The bytes that reach the disk: whatever the editor produced, minus the rendering-only
      indents this app added when it opened the document. */
   const bytesForDisk = useCallback((tab, buf) => {
-    // Nothing was edited: hand back the file that was opened, byte for byte.
-    if (tab && !tab.dirty && tab.bytes) {
-      return tab.bytes instanceof Uint8Array ? tab.bytes : new Uint8Array(tab.bytes);
+    // Nothing was edited since the last write: hand back exactly what that write produced,
+    // or the file that was opened if there has not been one yet.
+    if (tab && !tab.dirty) {
+      const held = tab.savedBytes || tab.bytes;
+      if (held) return held instanceof Uint8Array ? held : new Uint8Array(held);
     }
     return new Uint8Array(buf);
   }, []);
@@ -425,7 +427,14 @@ export default function App() {
     setTabs((list) =>
       list.map((item) => {
         if (item.id !== tabId) return item;
-        const next = { ...item, bytes: written, path: path ?? item.path, name: name ?? item.name };
+        // `bytes` is the editor's own document: replacing it would reload the editor and
+        // mark the tab dirty again. The written copy lives beside it instead.
+        const next = {
+          ...item,
+          savedBytes: written,
+          path: path ?? item.path,
+          name: name ?? item.name,
+        };
         if (revisionRef.current === revisionAtSave) next.dirty = false;
         return next;
       })
@@ -1456,7 +1465,13 @@ export default function App() {
         await window.__qalamTest.replaceText('left to right', 'SURVIVES THREE SAVES');
         await new Promise((r) => setTimeout(r, 900));
         out.saves = await window.__qalamTest.saveRepeatedly(3, 'multi.docx');
-        out.dirty = tabsRef.current.map((tab) => tab.dirty);
+        // A save must leave the tab clean: the dot, the close prompt and the recovery copy
+        // all hang off this flag.
+        await new Promise((r) => setTimeout(r, 2000));
+        out.dirtyAfterSave = tabsRef.current.map((tab) => tab.dirty);
+        // The recovery writer only writes for a document with unsaved edits, so a clean tab
+        // here is what keeps the next launch from offering a pointless copy back.
+        out.shadows = await window.__qalamTest.shadowCount();
       } catch (err) {
         out.error = String(err);
       }
