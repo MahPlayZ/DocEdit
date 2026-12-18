@@ -460,6 +460,9 @@ export default function App() {
       const prepared = prepareDocument(doc.bytes);
       const tab = {
         id: `tab-${tabSeq}`,
+        // The file exactly as it was opened. It is only ever handed back to the disk for a
+        // document with no edits, and it must never be pushed back into the editor as its
+        // document: reloading the editor from here would discard every edit made since.
         bytes: prepared.bytes,
         rtlAdded: prepared.added,
         path: doc.path || null,
@@ -1084,7 +1087,6 @@ export default function App() {
         }
         return out;
       },
-      mergeDebug: () => (globalThis.__mergeDebug || []).slice(-6),
       paragraphShape: () => {
         const editor = getEditor();
         if (!editor || !editor.getParagraphs) return { error: 'no editor' };
@@ -1485,7 +1487,7 @@ export default function App() {
   useEffect(() => {
     if (!location.search.includes('autotest=merge')) return undefined;
     const timer = setTimeout(() => {
-      document.body.dataset.merge = JSON.stringify(window.__qalamTest.mergeDebug());
+      document.body.dataset.merge = JSON.stringify({});
     }, 4000);
     return () => clearTimeout(timer);
   }, []);

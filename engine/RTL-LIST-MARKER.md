@@ -59,3 +59,27 @@ column, and nothing about the document changes.
 - Prove it the way the last fix was proven: the marker geometry measurement (marker inside
   the column, text indented by the hanging indent) plus a screenshot, and the document
   identity test must still pass.
+
+## Measured, after the rebuild (correcting the note above)
+
+The rebuild works: the exact 2.45.1 tag builds with its own tsup config and the app runs
+against it. It also settles the diagnosis, and the first note in this file was wrong.
+
+Instrumented values for an Arabic list paragraph in `test/fixtures/rtl-lists.docx`:
+
+- the merged indent is `left 0, right 18pt, hanging 18pt`, which is what Word means;
+- the column is 432pt wide and the paragraph box 414pt, so the box is inset by exactly the
+  hanging indent;
+- the marker is placed at 426.94pt, inside the column and outside the box: the hanging
+  slot, which is where Word puts it.
+
+LibreOffice on the same file puts the bullet's right edge at 526.6pt and the text's at
+503.9pt: the same structure, a bullet at the margin with the text indented by the hang. So
+the engine's list layout is already correct for this document and the rebuild does not
+change it.
+
+The reported defect does not reproduce on this fixture. The remaining difference from Word
+here is the size of the gap (18pt against 22.7pt), not the side and not a centimetre.
+Reproducing it needs the document it was seen in, or its list formatting: the indent values
+on the paragraph, the style and the numbering level, and whether the list is RTL through
+`w:bidi` or through the numbering itself.
