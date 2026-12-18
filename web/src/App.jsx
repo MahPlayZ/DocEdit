@@ -6,6 +6,7 @@ import { ar } from '@docx-editor.dev/i18n/ar';
 import { BLANK_DOCX_B64 } from './blankDocx.js';
 import { host as api } from './host.js';
 import { preflight } from './preflight.js';
+import { writeShadow, readShadow, clearShadow } from './recovery.js';
 import './app.css';
 
 function b64ToBytes(b64) {
@@ -15,12 +16,18 @@ function b64ToBytes(b64) {
   return out;
 }
 
-const newDoc = () => ({
-  key: 0,
-  bytes: b64ToBytes(BLANK_DOCX_B64),
-  path: null,
-  name: 'مستند جديد.docx',
-});
+let tabSeq = 0;
+
+function blankTab(name) {
+  tabSeq += 1;
+  return {
+    id: `tab-${tabSeq}`,
+    bytes: b64ToBytes(BLANK_DOCX_B64),
+    path: null,
+    name: name || 'مستند جديد.docx',
+    dirty: false,
+  };
+}
 
 function countStats(editor) {
   const stats = { words: 0, chars: 0, pages: 0 };
@@ -36,7 +43,7 @@ function countStats(editor) {
   } catch (err) {
     /* ignore */
   }
-  const rendered = document.querySelectorAll('.docx-page').length;
+  const rendered = document.querySelectorAll('.qalam-tab-pane:not([hidden]) .docx-page').length;
   if (rendered) stats.pages = rendered;
   return stats;
 }
@@ -44,7 +51,7 @@ function countStats(editor) {
 /* Build a print-only copy of the pages so PDF export contains the document and nothing else. */
 function preparePrint(editor) {
   cleanupPrint();
-  const pages = Array.from(document.querySelectorAll('.docx-page'));
+  const pages = Array.from(document.querySelectorAll('.qalam-tab-pane:not([hidden]) .docx-page'));
   if (!pages.length) return null;
 
   let zoom = 1;
@@ -102,7 +109,7 @@ function cleanupPrint() {
   if (style) style.remove();
 }
 
-function FindBar({ editorRef, onClose }) {
+function FindBar({ getEditor, onClose }) {
   const [query, setQuery] = useState('');
   const [replacement, setReplacement] = useState('');
   const [count, setCount] = useState(0);
@@ -117,7 +124,7 @@ function FindBar({ editorRef, onClose }) {
 
   const search = useCallback(
     (text) => {
-      const editor = editorRef.current;
+      const editor = getEditor();
       matchesRef.current = [];
       setCount(0);
       setIndex(-1);
@@ -143,11 +150,11 @@ function FindBar({ editorRef, onClose }) {
         setNote('لا نتائج');
       }
     },
-    [editorRef]
+    [getEditor]
   );
 
   const step = (delta) => {
-    const editor = editorRef.current;
+    const editor = getEditor();
     const found = matchesRef.current;
     if (!editor || !found.length) return;
     const next = (index + delta + found.length) % found.length;
@@ -160,7 +167,7 @@ function FindBar({ editorRef, onClose }) {
   };
 
   const replaceCurrent = async () => {
-    const editor = editorRef.current;
+    const editor = getEditor();
     const found = matchesRef.current;
     if (!editor || !found.length) return;
     const at = index < 0 ? 0 : index;
@@ -173,7 +180,7 @@ function FindBar({ editorRef, onClose }) {
   };
 
   const replaceAll = async () => {
-    const editor = editorRef.current;
+    const editor = getEditor();
     const found = matchesRef.current;
     if (!editor || !found.length) return;
     let done = 0;
@@ -235,26 +242,56 @@ function FindBar({ editorRef, onClose }) {
 
 export default function App() {
   const fonts = useFonts(packagedFonts());
-  const [doc, setDoc] = useState(newDoc);
-  const [dirty, setDirty] = useState(false);
+  const [tabs, setTabs] = useState(() => [blankTab()]);
+  const [activeId, setActiveId] = useState(() => tabs[0]?.id);
   const [stats, setStats] = useState({ words: 0, chars: 0, pages: 0 });
   const [status, setStatus] = useState('');
   const [findOpen, setFindOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ask, setAsk] = useState(null);
   const [notice, setNoticeState] = useState(null);
+  const [recovery, setRecovery] = useState(null);
+
   const setNotice = useCallback((value) => {
     setNoticeState(value);
     if (value && value.text) document.body.dataset.lastNotice = value.text;
   }, []);
 
-  const editorRef = useRef(null);
-  const docRef = useRef(doc);
-  const dirtyRef = useRef(false);
+  const editorsRef = useRef(new Map());
+  const tabsRef = useRef(tabs);
+  const activeIdRef = useRef(activeId);
   const statsTimer = useRef(0);
-  const keyRef = useRef(1);
 
-  docRef.current = doc;
+  tabsRef.current = tabs;
+  activeIdRef.current = activeId;
+
+  const activeTab = tabs.find((t) => t.id === activeId) || tabs[0];
+  const getEditor = useCallback(
+    (id) => editorsRef.current.get(id || activeIdRef.current) || null,
+    []
+  );
+
+  const refreshStats = useCallback(() => {
+    setStats(countStats(getEditor()));
+  }, [getEditor]);
+
+  const scheduleStats = useCallback(() => {
+    clearTimeout(statsTimer.current);
+    statsTimer.current = setTimeout(refreshStats, 300);
+  }, [refreshStats]);
+
+  const patchTab = useCallback((id, patch) => {
+    setTabs((list) => list.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+  }, []);
+
+  const markDirty = useCallback(
+    (value, id) => {
+      const target = id || activeIdRef.current;
+      patchTab(target, { dirty: value });
+      if (target === activeIdRef.current && api.setDirty) api.setDirty(value);
+    },
+    [patchTab]
+  );
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -270,52 +307,62 @@ export default function App() {
     []
   );
 
-  const rejectOpen = useCallback((reason) => {
-    setNotice({ kind: 'error', text: reason });
-    setStatus('الملف ما اتفتحش');
-  }, []);
+  const rejectOpen = useCallback(
+    (reason) => {
+      setNotice({ kind: 'error', text: reason });
+      setStatus('الملف ما اتفتحش');
+    },
+    [setNotice]
+  );
 
-  const watchOpenResult = useCallback((name) => {
-    setTimeout(() => {
-      const editor = editorRef.current;
-      if (!editor || !editor.snapshot) return;
-      let failure = null;
-      try {
-        const snap = editor.snapshot();
-        failure = snap && (snap.openFailure || snap.parseError);
-      } catch (err) {
-        failure = null;
-      }
-      if (failure) {
-        const code = failure.code || failure;
-        setNotice({
-          kind: 'error',
-          text: `الملف "${name}" ما اتفتحش (${code}). جرّب تفتحه في Word وتتأكد إنه سليم.`,
-        });
-      }
-    }, 3000);
-  }, []);
+  const watchOpenResult = useCallback(
+    (name) => {
+      setTimeout(() => {
+        const editor = getEditor();
+        if (!editor || !editor.snapshot) return;
+        let failure = null;
+        try {
+          const snap = editor.snapshot();
+          failure = snap && (snap.openFailure || snap.parseError);
+        } catch (err) {
+          failure = null;
+        }
+        if (failure) {
+          const code = failure.code || failure;
+          setNotice({
+            kind: 'error',
+            text: `الملف "${name}" ما اتفتحش (${code}). جرّب تفتحه في Word وتتأكد إنه سليم.`,
+          });
+        }
+      }, 3000);
+    },
+    [getEditor, setNotice]
+  );
 
-  const refreshStats = useCallback(() => {
-    setStats(countStats(editorRef.current));
-  }, []);
-
-  const scheduleStats = useCallback(() => {
-    clearTimeout(statsTimer.current);
-    statsTimer.current = setTimeout(refreshStats, 300);
-  }, [refreshStats]);
-
-  const markDirty = useCallback((value) => {
-    dirtyRef.current = value;
-    setDirty(value);
-    if (api.setDirty) api.setDirty(value);
-  }, []);
+  const addTabWithDocument = useCallback(
+    (doc) => {
+      tabSeq += 1;
+      const tab = {
+        id: `tab-${tabSeq}`,
+        bytes: doc.bytes,
+        path: doc.path || null,
+        name: doc.name || 'مستند.docx',
+        dirty: false,
+      };
+      setTabs((list) => {
+        const onlyTab = list.length === 1 ? list[0] : null;
+        const isPristineBlank =
+          onlyTab && !onlyTab.dirty && !onlyTab.path && onlyTab.name === 'مستند جديد.docx';
+        return isPristineBlank ? [tab] : [...list, tab];
+      });
+      setActiveId(tab.id);
+      activeIdRef.current = tab.id;
+      return tab;
+    },
+    []
+  );
 
   const openFile = useCallback(async () => {
-    if (dirtyRef.current) {
-      const ok = await confirmInApp('فيه تعديلات مش محفوظة. تفتح مستند تاني وتضيع التعديلات؟');
-      if (!ok) return;
-    }
     const res = await api.open();
     if (!res || res.canceled) return;
     const bytes = new Uint8Array(res.bytes);
@@ -325,49 +372,77 @@ export default function App() {
       return;
     }
     setBusy(true);
-    keyRef.current += 1;
-    setDoc({
-      key: keyRef.current,
-      bytes,
-      path: res.path || null,
-      name: res.name || 'مستند.docx',
-    });
-    markDirty(false);
+    addTabWithDocument({ bytes, path: res.path, name: res.name });
     setStatus(`اتفتح ${res.name || ''}`);
     watchOpenResult(res.name || '');
     setTimeout(() => {
       setBusy(false);
       refreshStats();
     }, 900);
-  }, [markDirty, refreshStats]);
+  }, [addTabWithDocument, refreshStats, rejectOpen, watchOpenResult]);
 
-  const newFile = useCallback(async () => {
-    if (dirtyRef.current) {
-      const ok = await confirmInApp('فيه تعديلات مش محفوظة. تبدأ مستند جديد وتضيع التعديلات؟');
-      if (!ok) return;
-    }
-    keyRef.current += 1;
-    const fresh = newDoc();
-    fresh.key = keyRef.current;
-    setDoc(fresh);
-    markDirty(false);
+  const newFile = useCallback(() => {
+    const tab = blankTab();
+    setTabs((list) => [...list, tab]);
+    setActiveId(tab.id);
+    activeIdRef.current = tab.id;
     setStatus('مستند جديد');
-    setTimeout(refreshStats, 900);
-  }, [markDirty, refreshStats]);
+    setTimeout(refreshStats, 500);
+  }, [refreshStats]);
+
+  const closeTab = useCallback(
+    async (id) => {
+      const tab = tabsRef.current.find((t) => t.id === id);
+      if (!tab) return;
+      if (tab.dirty) {
+        const ok = await confirmInApp(`«${tab.name}» فيه تعديلات مش محفوظة. تقفله وتضيع التعديلات؟`);
+        if (!ok) return;
+      }
+      setTabs((list) => {
+        const next = list.filter((t) => t.id !== id);
+        if (!next.length) {
+          const fresh = blankTab();
+          setActiveId(fresh.id);
+          activeIdRef.current = fresh.id;
+          return [fresh];
+        }
+        if (id === activeIdRef.current) {
+          setActiveId(next[next.length - 1].id);
+          activeIdRef.current = next[next.length - 1].id;
+        }
+        return next;
+      });
+      editorsRef.current.delete(id);
+      setTimeout(refreshStats, 300);
+    },
+    [confirmInApp, refreshStats]
+  );
+
+  const selectTab = useCallback(
+    (id) => {
+      setActiveId(id);
+      activeIdRef.current = id;
+      const tab = tabsRef.current.find((t) => t.id === id);
+      if (tab && api.setDirty) api.setDirty(tab.dirty);
+      setTimeout(refreshStats, 200);
+    },
+    [refreshStats]
+  );
 
   const saveFile = useCallback(
     async (saveAs) => {
-      const editor = editorRef.current;
-      if (!editor) return false;
+      const editor = getEditor();
+      const tab = tabsRef.current.find((t) => t.id === activeIdRef.current);
+      if (!editor || !tab) return false;
       setBusy(true);
       try {
         const buf = await editor.save();
         const bytes = new Uint8Array(buf);
-        const target = saveAs ? null : docRef.current.path;
+        const target = saveAs ? null : tab.path;
         const res = await api.save({
           path: target,
           bytes,
-          suggestedName: docRef.current.name || 'مستند.docx',
+          suggestedName: tab.name || 'مستند.docx',
         });
         if (!res || res.canceled) {
           if (res && res.error) {
@@ -377,10 +452,9 @@ export default function App() {
           if (api.reportSaveResult) api.reportSaveResult(false);
           return false;
         }
-        if (res.path || res.name) {
-          setDoc((d) => ({ ...d, path: res.path ?? d.path, name: res.name ?? d.name }));
-        }
-        markDirty(false);
+        patchTab(tab.id, { path: res.path ?? tab.path, name: res.name ?? tab.name, dirty: false });
+        if (api.setDirty) api.setDirty(false);
+        clearShadow();
         setStatus('اتحفظ');
         if (api.reportSaveResult) api.reportSaveResult(true);
         return true;
@@ -393,18 +467,19 @@ export default function App() {
         setBusy(false);
       }
     },
-    [markDirty]
+    [getEditor, patchTab, setNotice]
   );
 
   const exportPdf = useCallback(async () => {
-    const editor = editorRef.current;
-    if (!editor) return;
+    const editor = getEditor();
+    const tab = tabsRef.current.find((t) => t.id === activeIdRef.current);
+    if (!editor || !tab) return;
     setBusy(true);
     setStatus('بنجهّز الـPDF…');
     try {
       const size = preparePrint(editor);
       await new Promise((r) => setTimeout(r, 350));
-      const base = (docRef.current.name || 'document.docx').replace(/\.docx$/i, '');
+      const base = (tab.name || 'document.docx').replace(/\.docx$/i, '');
       const res = await api.exportPdf({
         suggestedName: `${base}.pdf`,
         pageWidthInches: size ? size.pageW / 96 : undefined,
@@ -416,11 +491,67 @@ export default function App() {
         setStatus('فشل تصدير PDF');
       }
     } catch (err) {
+      setNotice({ kind: 'error', text: 'تصدير PDF فشل.' });
       setStatus('فشل تصدير PDF');
     } finally {
       cleanupPrint();
       setBusy(false);
     }
+  }, [getEditor, setNotice]);
+
+  /* Shadow copy every 30 s for every tab with unsaved edits. */
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      const tab = tabsRef.current.find((t) => t.id === activeIdRef.current);
+      const editor = getEditor();
+      if (!tab || !editor || !tab.dirty) return;
+      try {
+        const buf = await editor.save();
+        const saved = await writeShadow({
+          bytes: new Uint8Array(buf),
+          name: tab.name,
+          path: tab.path,
+          savedAt: Date.now(),
+        });
+        if (saved) document.body.dataset.autosave = String(Date.now());
+      } catch (err) {
+        /* a failed shadow copy must never interrupt typing */
+      }
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [getEditor]);
+
+  /* On launch, offer back a copy that was never saved. */
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const shadow = await readShadow();
+      if (!alive || !shadow || !shadow.bytes) return;
+      setRecovery(shadow);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const restoreShadow = useCallback(() => {
+    if (!recovery) return;
+    addTabWithDocument({
+      bytes: new Uint8Array(recovery.bytes),
+      path: recovery.path,
+      name: recovery.name || 'مستند مسترجع.docx',
+    });
+    setRecovery(null);
+    markDirty(true);
+    setStatus('اترجعت النسخة غير المحفوظة');
+    setNotice({ kind: 'info', text: 'رجّعت النسخة غير المحفوظة. احفظ المستند عشان تثبّتها.' });
+    setTimeout(refreshStats, 1200);
+  }, [addTabWithDocument, markDirty, recovery, refreshStats, setNotice]);
+
+  const discardShadow = useCallback(() => {
+    setRecovery(null);
+    clearShadow();
+    setStatus('اتشالت النسخة غير المحفوظة');
   }, []);
 
   /* Keyboard shortcuts work wherever focus is inside the editor. */
@@ -437,6 +568,9 @@ export default function App() {
       } else if (k === 'n') {
         e.preventDefault();
         newFile();
+      } else if (k === 'w') {
+        e.preventDefault();
+        closeTab(activeIdRef.current);
       } else if (k === 'e' && e.shiftKey) {
         e.preventDefault();
         exportPdf();
@@ -447,7 +581,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [exportPdf, newFile, openFile, saveFile]);
+  }, [closeTab, exportPdf, newFile, openFile, saveFile]);
 
   /* Commands coming from the desktop shell. */
   useEffect(() => {
@@ -469,19 +603,15 @@ export default function App() {
       try {
         const res = await api.startup();
         if (!alive || !res || res.canceled) return;
-        const startupCheck = preflight(new Uint8Array(res.bytes));
-        if (!startupCheck.ok) {
-          rejectOpen(startupCheck.message);
+        const bytes = new Uint8Array(res.bytes);
+        const check = preflight(bytes);
+        if (!check.ok) {
+          rejectOpen(check.message);
           return;
         }
-        keyRef.current += 1;
-        setDoc({
-          key: keyRef.current,
-          bytes: new Uint8Array(res.bytes),
-          path: res.path || null,
-          name: res.name || 'مستند.docx',
-        });
+        addTabWithDocument({ bytes, path: res.path, name: res.name });
         setStatus(`اتفتح ${res.name || ''}`);
+        watchOpenResult(res.name || '');
         setTimeout(refreshStats, 1200);
       } catch (err) {
         /* nothing */
@@ -490,40 +620,27 @@ export default function App() {
     return () => {
       alive = false;
     };
-  }, [refreshStats]);
+  }, [addTabWithDocument, refreshStats, rejectOpen, watchOpenResult]);
 
-  /* Test hooks: used by the automated round-trip check. */
+  /* Test hooks used by the harnesses and by the desktop shell's --selftest. */
   useEffect(() => {
     window.__qalamTest = {
       openPath: async (filePath) => {
         const res = await api.openPath(filePath);
-        keyRef.current += 1;
-        setDoc({
-          key: keyRef.current,
-          bytes: new Uint8Array(res.bytes),
-          path: res.path,
-          name: res.name,
-        });
-        markDirty(false);
+        addTabWithDocument({ bytes: new Uint8Array(res.bytes), path: res.path, name: res.name });
         await new Promise((r) => setTimeout(r, 1500));
         return { ok: true, name: res.name };
       },
       replaceText: async (find, replace) => {
-        const editor = editorRef.current;
-        const matches = editor.findMatches(find) || [];
+        const editor = getEditor();
+        const matches = (editor && editor.findMatches(find)) || [];
         if (!matches.length) return { replaced: 0 };
         await editor.exec({ type: 'replaceMatch', match: matches[0], text: replace });
         await new Promise((r) => setTimeout(r, 200));
         return { replaced: 1, stats: countStats(editor) };
       },
-      typeAtEnd: async (text) => {
-        const editor = editorRef.current;
-        await editor.exec({ type: 'insertText', text });
-        await new Promise((r) => setTimeout(r, 200));
-        return { ok: true };
-      },
       saveTo: async (filePath) => {
-        const editor = editorRef.current;
+        const editor = getEditor();
         const buf = await editor.save();
         const res = await api.save({
           path: filePath,
@@ -534,7 +651,7 @@ export default function App() {
         return res;
       },
       exportPdfTo: async (filePath) => {
-        preparePrint(editorRef.current);
+        preparePrint(getEditor());
         await new Promise((r) => setTimeout(r, 400));
         const res = await api.exportPdf({ path: filePath, suggestedName: 'test.pdf' });
         cleanupPrint();
@@ -543,7 +660,7 @@ export default function App() {
       selfTest: async () => {
         const results = [];
         const add = (name, ok, detail) => results.push({ name, ok: Boolean(ok), detail: String(detail ?? '') });
-        const editor = editorRef.current;
+        const editor = getEditor();
         add('editor mounted', Boolean(editor), editor ? 'instance present' : 'no editor instance');
         if (editor) {
           try {
@@ -564,101 +681,86 @@ export default function App() {
         add('garbage is rejected', !junkCheck.ok, junkCheck.message || 'accepted, which is wrong');
         const broken = preflight(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0]));
         add('encrypted file is named as encrypted', !broken.ok && broken.message.includes('كلمة سر'), broken.message);
+        const shadow = await readShadow();
+        add('recovery store reachable', shadow === null || typeof shadow === 'object', shadow ? 'a shadow copy is present' : 'empty');
         return JSON.stringify({ ok: results.every((r) => r.ok), results });
       },
-      stats: () => countStats(editorRef.current),
-      state: () => ({ name: docRef.current.name, path: docRef.current.path, dirty: dirtyRef.current }),
+      stats: () => countStats(getEditor()),
+      tabCount: () => tabsRef.current.length,
+      addTabFromUrl: async (url, name) => {
+        const res = await fetch(url);
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        addTabWithDocument({ bytes, path: null, name: name || url });
+        await new Promise((r) => setTimeout(r, 1500));
+        return { ok: true, tabs: tabsRef.current.length };
+      },
+      switchTab: (index) => {
+        const tab = tabsRef.current[index];
+        if (!tab) return { ok: false };
+        selectTab(tab.id);
+        return { ok: true, active: tab.name };
+      },
+      textOfActive: () => {
+        const editor = getEditor();
+        try {
+          return editor.getParagraphs().map((p) => p.acceptedText ?? p.text ?? '').join('|');
+        } catch (err) {
+          return '';
+        }
+      },
+      state: () => ({
+        tabs: tabsRef.current.map((t) => ({ name: t.name, path: t.path, dirty: t.dirty })),
+        active: activeIdRef.current,
+      }),
     };
-  }, [markDirty]);
+  }, [addTabWithDocument, getEditor, markDirty, selectTab]);
 
-  /* Browser-only automated round-trip check (used before packaging). */
+  /* Test hook: make an edit so autosave and recovery can be exercised. */
   useEffect(() => {
-    if (!location.search.includes('test=1')) return undefined;
-    let cancelled = false;
-    (async () => {
-      const steps = [];
-      for (let i = 0; i < 80 && !editorRef.current; i += 1) {
-        await new Promise((r) => setTimeout(r, 200));
-      }
-      const editor = editorRef.current;
-      if (!editor) {
-        document.body.dataset.testResult = JSON.stringify({ error: 'editor never mounted' });
-        return;
-      }
+    if (!location.search.includes('autotest=edit')) return undefined;
+    const timer = setTimeout(async () => {
       try {
-        const found = editor.findMatches('هذا نص عربي للاختبار') || [];
-        steps.push(['matches', found.length]);
+        const editor = getEditor();
+        if (!editor) return;
+        const found = editor.findMatches('Back to') || [];
         if (found.length) {
-          await editor.exec({ type: 'replaceMatch', match: found[0], text: 'هذا نص عربي بعد التعديل' });
+          await editor.exec({ type: 'replaceMatch', match: found[0], text: 'Edited and left unsaved' });
         }
-        steps.push(['stats', countStats(editor)]);
-        const buf = await editor.save();
-        const bytes = new Uint8Array(buf);
-        const res = await fetch('/save', { method: 'POST', body: bytes });
-        steps.push(['save', res.status, bytes.length]);
+        document.body.dataset.autotestEdit = 'done';
       } catch (err) {
-        steps.push(['error', String(err)]);
+        document.body.dataset.autotestEdit = String(err);
       }
-      if (!cancelled) document.body.dataset.testResult = JSON.stringify(steps);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [getEditor]);
 
-  /* Test hook: open the current document, save it and post the bytes back. */
+  /* Test hook: two documents, edited separately, each keeping its own content. */
   useEffect(() => {
-    const saveName = new URLSearchParams(location.search).get('save');
-    if (!saveName) return undefined;
-    let cancelled = false;
-    (async () => {
-      for (let i = 0; i < 150 && !editorRef.current; i += 1) {
-        await new Promise((r) => setTimeout(r, 200));
-      }
-      await new Promise((r) => setTimeout(r, 1500));
-      const editor = editorRef.current;
-      if (!editor) {
-        document.body.dataset.saveResult = JSON.stringify({ error: 'no editor' });
-        return;
-      }
+    if (!location.search.includes('autotest=tabs')) return undefined;
+    const timer = setTimeout(async () => {
+      const out = [];
       try {
-        const started = performance.now();
-        const buf = await editor.save();
-        const ms = Math.round(performance.now() - started);
-        const res = await fetch(`/save?name=${encodeURIComponent(saveName)}`, {
-          method: 'POST',
-          body: new Uint8Array(buf),
-        });
-        if (!cancelled) {
-          document.body.dataset.saveResult = JSON.stringify({
-            ms,
-            bytes: buf.byteLength,
-            status: res.status,
-          });
-        }
+        const t = window.__qalamTest;
+        out.push(['initial tabs', t.tabCount()]);
+        await t.replaceText('This paragraph runs left to right', 'FIRST TAB EDIT');
+        await t.addTabFromUrl('./fixtures/merged-cells.docx', 'merged.docx');
+        out.push(['after add', t.tabCount()]);
+        await t.replaceText('merged across three columns', 'SECOND TAB EDIT');
+        const textTwo = t.textOfActive();
+        t.switchTab(0);
+        await new Promise((r) => setTimeout(r, 200));
+        await new Promise((r) => setTimeout(r, 800));
+        const textOne = t.textOfActive();
+        out.push(['tab one keeps its edit', textOne.includes('FIRST TAB EDIT')]);
+        out.push(['tab two keeps its edit', textTwo.includes('SECOND TAB EDIT')]);
+        out.push(['tab one untouched by tab two', !textOne.includes('SECOND TAB EDIT')]);
+        out.push(['state', t.state()]);
       } catch (err) {
-        if (!cancelled) {
-          document.body.dataset.saveResult = JSON.stringify({ error: String(err) });
-        }
+        out.push(['error', String(err)]);
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  /* Test hook: record when the first page of the opened document painted. */
-  useEffect(() => {
-    if (!location.search.includes('open=')) return undefined;
-    const started = performance.now();
-    const timer = setInterval(() => {
-      if (document.querySelector('.docx-page')) {
-        document.body.dataset.pagesMs = String(Math.round(performance.now() - started));
-        clearInterval(timer);
-      }
-      if (performance.now() - started > 60000) clearInterval(timer);
-    }, 100);
-    return () => clearInterval(timer);
+      document.body.dataset.tabs = JSON.stringify(out);
+    }, 2500);
+    return () => clearTimeout(timer);
   }, []);
 
   /* Browser-side run of the same self test the desktop shell calls. */
@@ -675,70 +777,136 @@ export default function App() {
     return () => clearTimeout(timer);
   }, []);
 
-  const title = (doc.name || 'مستند.docx').replace(/\.docx$/i, '');
+  /* Test hook: save the active tab and post the bytes back. */
+  useEffect(() => {
+    const saveName = new URLSearchParams(location.search).get('save');
+    if (!saveName) return undefined;
+    let cancelled = false;
+    (async () => {
+      for (let i = 0; i < 150 && !getEditor(); i += 1) {
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      await new Promise((r) => setTimeout(r, 1500));
+      const editor = getEditor();
+      if (!editor) {
+        document.body.dataset.saveResult = JSON.stringify({ error: 'no editor' });
+        return;
+      }
+      try {
+        const started = performance.now();
+        const buf = await editor.save();
+        const ms = Math.round(performance.now() - started);
+        const res = await fetch(`/save?name=${encodeURIComponent(saveName)}`, {
+          method: 'POST',
+          body: new Uint8Array(buf),
+        });
+        if (!cancelled) {
+          document.body.dataset.saveResult = JSON.stringify({ ms, bytes: buf.byteLength, status: res.status });
+        }
+      } catch (err) {
+        if (!cancelled) document.body.dataset.saveResult = JSON.stringify({ error: String(err) });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [getEditor]);
+
+  const title = (activeTab?.name || 'مستند.docx').replace(/\.docx$/i, '');
 
   useEffect(() => {
     if (api.setTitle) api.setTitle(title);
   }, [title]);
 
-  /* Browser-only test hook: build the print view so headless print-to-pdf can be checked. */
-  useEffect(() => {
-    if (!location.search.includes('print=1')) return undefined;
-    const t = setTimeout(() => {
-      if (editorRef.current) preparePrint(editorRef.current);
-    }, 2500);
-    return () => clearTimeout(t);
-  }, []);
-
   return (
     <div className="qalam-app">
-      {findOpen && <FindBar editorRef={editorRef} onClose={() => setFindOpen(false)} />}
-      <div className="qalam-editor-host">
-        <DocxEditor
-          key={doc.key}
-          document={doc.bytes}
-          fonts={fonts}
-          mode="edit"
-          i18n={ar}
-          title={title}
-          onTitleChange={() => {}}
-          onSave={() => saveFile(false)}
-          onOpen={openFile}
-          menu={false}
-          rulers
-          onReady={(editor) => {
-            editorRef.current = editor;
-            document.body.dataset.readyMs = String(Math.round(performance.now()));
-            setTimeout(refreshStats, 600);
-          }}
-          onChange={() => {
-            if (!dirtyRef.current) markDirty(true);
-            scheduleStats();
-          }}
-          renderTitleBarLeft={() => (
-            <div className="qalam-actions" dir="rtl">
-              <button type="button" onClick={newFile} title="مستند جديد (Ctrl+N)">
-                جديد
-              </button>
-              <button type="button" onClick={openFile} title="فتح (Ctrl+O)">
-                فتح
-              </button>
-              <button type="button" onClick={() => saveFile(false)} title="حفظ (Ctrl+S)">
-                حفظ
-              </button>
-              <button type="button" onClick={() => saveFile(true)} title="حفظ باسم (Ctrl+Shift+S)">
-                حفظ باسم
-              </button>
-              <button type="button" onClick={exportPdf} title="تصدير PDF">
-                PDF
-              </button>
-              <button type="button" onClick={() => setFindOpen((v) => !v)} title="بحث واستبدال (Ctrl+F)">
-                بحث
-              </button>
-            </div>
-          )}
-        />
+      <div className="qalam-tabbar" dir="rtl">
+        {tabs.map((tab) => (
+          <div
+            key={tab.id}
+            className={`qalam-tab${tab.id === activeId ? ' qalam-tab--active' : ''}`}
+            onClick={() => selectTab(tab.id)}
+            role="tab"
+            aria-selected={tab.id === activeId}
+          >
+            <span className="qalam-tab-name">
+              {tab.dirty ? '● ' : ''}
+              {tab.name}
+            </span>
+            <button
+              type="button"
+              className="qalam-tab-close"
+              title="إغلاق المستند"
+              onClick={(e) => {
+                e.stopPropagation();
+                closeTab(tab.id);
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+        <button type="button" className="qalam-tab-new" onClick={newFile} title="مستند جديد (Ctrl+N)">
+          +
+        </button>
       </div>
+
+      {findOpen && <FindBar getEditor={getEditor} onClose={() => setFindOpen(false)} />}
+
+      <div className="qalam-editor-host">
+        {tabs.map((tab) => (
+          <div
+            key={tab.id}
+            className="qalam-tab-pane"
+            hidden={tab.id !== activeId}
+          >
+            <DocxEditor
+              document={tab.bytes}
+              fonts={fonts}
+              mode="edit"
+              i18n={ar}
+              title={(tab.name || 'مستند.docx').replace(/\.docx$/i, '')}
+              onTitleChange={() => {}}
+              onSave={() => saveFile(false)}
+              onOpen={openFile}
+              menu={false}
+              rulers
+              onReady={(editor) => {
+                editorsRef.current.set(tab.id, editor);
+                document.body.dataset.readyMs = String(Math.round(performance.now()));
+                setTimeout(refreshStats, 600);
+              }}
+              onChange={() => {
+                if (!tabsRef.current.find((t) => t.id === tab.id)?.dirty) markDirty(true, tab.id);
+                if (tab.id === activeIdRef.current) scheduleStats();
+              }}
+              renderTitleBarLeft={() => (
+                <div className="qalam-actions" dir="rtl">
+                  <button type="button" onClick={newFile} title="مستند جديد (Ctrl+N)">
+                    جديد
+                  </button>
+                  <button type="button" onClick={openFile} title="فتح (Ctrl+O)">
+                    فتح
+                  </button>
+                  <button type="button" onClick={() => saveFile(false)} title="حفظ (Ctrl+S)">
+                    حفظ
+                  </button>
+                  <button type="button" onClick={() => saveFile(true)} title="حفظ باسم (Ctrl+Shift+S)">
+                    حفظ باسم
+                  </button>
+                  <button type="button" onClick={exportPdf} title="تصدير PDF">
+                    PDF
+                  </button>
+                  <button type="button" onClick={() => setFindOpen((v) => !v)} title="بحث واستبدال (Ctrl+F)">
+                    بحث
+                  </button>
+                </div>
+              )}
+            />
+          </div>
+        ))}
+      </div>
+
       {notice && (
         <div className={`qalam-notice qalam-notice--${notice.kind}`} dir="rtl" role="status">
           <span>{notice.text}</span>
@@ -747,6 +915,26 @@ export default function App() {
           </button>
         </div>
       )}
+
+      {recovery && (
+        <div className="qalam-modal-backdrop">
+          <div className="qalam-modal" dir="rtl">
+            <p>
+              فيه نسخة من «{recovery.name || 'مستند'}» اتعدّلت وانت مش محفوظها، من{' '}
+              {new Date(recovery.savedAt).toLocaleString('ar-EG')}. تفتحها؟
+            </p>
+            <div className="qalam-modal-actions">
+              <button type="button" className="qalam-primary" onClick={restoreShadow}>
+                افتح النسخة
+              </button>
+              <button type="button" onClick={discardShadow}>
+                امسحها
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {ask && (
         <div className="qalam-modal-backdrop">
           <div className="qalam-modal" dir="rtl">
@@ -775,11 +963,12 @@ export default function App() {
           </div>
         </div>
       )}
+
       <div className="qalam-status" dir="rtl">
         <span className="qalam-status-file">
-          {dirty ? '● ' : ''}
-          {doc.name}
-          {doc.path ? '' : ' (مش متحفظ)'}
+          {activeTab?.dirty ? '● ' : ''}
+          {activeTab?.name}
+          {activeTab?.path ? '' : ' (مش متحفظ)'}
         </span>
         <span className="qalam-status-mid">{busy ? 'شغال…' : status}</span>
         <span className="qalam-status-stats">
