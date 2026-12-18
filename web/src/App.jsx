@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DocxEditor, useFonts } from '@docx-editor.dev/react';
+import { commandForSlot } from '@docx-editor.dev/core/editor';
 import { packagedFonts } from '@docx-editor.dev/fonts';
 import '@docx-editor.dev/core/styles/editor.css';
 import { ar } from '@docx-editor.dev/i18n/ar';
@@ -431,6 +432,23 @@ export default function App() {
     [refreshStats]
   );
 
+  const runSlot = useCallback(
+    (slot) => {
+      const editor = getEditor();
+      if (!editor) return false;
+      try {
+        const command = commandForSlot(slot);
+        if (!command) return false;
+        editor.exec(command);
+        return true;
+      } catch (err) {
+        setNotice({ kind: 'error', text: 'الأمر مش متاح دلوقتي.' });
+        return false;
+      }
+    },
+    [getEditor, setNotice]
+  );
+
   const openTemplate = useCallback(
     async (file, label) => {
       try {
@@ -609,34 +627,73 @@ export default function App() {
     setStatus('اتشالت النسخة غير المحفوظة');
   }, []);
 
-  /* Keyboard shortcuts work wherever focus is inside the editor. */
+  /*
+   * Word's own keys. Each one is taken in the capture phase and stopped there, so the
+   * editor never sees the same key and applies the action twice.
+   */
   useEffect(() => {
     const onKey = (e) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       const k = e.key.toLowerCase();
-      if (k === 's') {
+      const shift = e.shiftKey;
+      const counts = (window.__shortcutCounts = window.__shortcutCounts || {});
+      counts[k] = (counts[k] || 0) + 1;
+      const take = () => {
         e.preventDefault();
-        saveFile(e.shiftKey);
+        e.stopPropagation();
+      };
+
+      if (k === 'b') {
+        take();
+        runSlot('text.bold');
+      } else if (k === 'i') {
+        take();
+        runSlot('text.italic');
+      } else if (k === 'u') {
+        take();
+        runSlot('text.underline');
+      } else if (k === 'z') {
+        take();
+        runSlot(shift ? 'history.redo' : 'history.undo');
+      } else if (k === 'y') {
+        take();
+        runSlot('history.redo');
+      } else if (k === 'a') {
+        take();
+        const editor = getEditor();
+        if (editor) {
+          try {
+            editor.exec({ type: 'selectAll' });
+          } catch (err) {
+            /* nothing to select */
+          }
+        }
+      } else if (k === 's') {
+        take();
+        saveFile(shift);
       } else if (k === 'o') {
-        e.preventDefault();
+        take();
         openFile();
       } else if (k === 'n') {
-        e.preventDefault();
+        take();
         newFile();
       } else if (k === 'w') {
-        e.preventDefault();
+        take();
         closeTab(activeIdRef.current);
-      } else if (k === 'e' && e.shiftKey) {
-        e.preventDefault();
+      } else if (k === 'p') {
+        take();
+        exportAs('print');
+      } else if (k === 'e' && shift) {
+        take();
         exportPdf();
       } else if (k === 'f') {
-        e.preventDefault();
+        take();
         setFindOpen(true);
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [closeTab, exportPdf, newFile, openFile, saveFile]);
+  }, [closeTab, exportAs, exportPdf, getEditor, newFile, openFile, runSlot, saveFile]);
 
   /* Commands coming from the desktop shell. */
   useEffect(() => {
@@ -742,6 +799,70 @@ export default function App() {
       },
       stats: () => countStats(getEditor()),
       tabCount: () => tabsRef.current.length,
+      runSlot: (slot) => runSlot(slot),
+      countBold: async () => {
+        const editor = getEditor();
+        const buf = await editor.save();
+        const text = new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(buf));
+        const inXml = (text.match(/<w:b[ />]/g) || []).length;
+        const pane = document.querySelector('.qalam-tab-pane:not([hidden])');
+        let inDom = 0;
+        if (pane) {
+          pane.querySelectorAll('.layout-run-text, span').forEach((el) => {
+            const weight = getComputedStyle(el).fontWeight;
+            if (Number(weight) >= 600) inDom += 1;
+          });
+        }
+        return { inXml, inDom };
+      },
+      shortcutCounts: () => window.__shortcutCounts || {},
+      probeShortcuts: async () => {
+        window.__shortcutCounts = {};
+        const press = (key, code, extra) =>
+          document.body.dispatchEvent(
+            new KeyboardEvent('keydown', { key, code, keyCode: code, ctrlKey: true, bubbles: true, cancelable: true, ...(extra || {}) })
+          );
+        ['b', 'i', 'u', 'z', 'y', 'a', 'f', 's', 'n', 'w'].forEach((k) => press(k, k.toUpperCase().charCodeAt(0)));
+        press('e', 69, { shiftKey: true });
+        await new Promise((r) => setTimeout(r, 400));
+        return { handled: window.__shortcutCounts };
+      },
+      probeBold: async () => {
+        const editor = getEditor();
+        const out = {};
+        const page = document.querySelector('.qalam-tab-pane:not([hidden]) .docx-page');
+        if (page) page.click();
+        await new Promise((r) => setTimeout(r, 300));
+        const found = editor.findMatches('Paragraph 1') || [];
+        out.matches = found.length;
+        if (found.length) {
+          editor.selectMatch(found[0]);
+          out.selected = 'yes';
+        }
+        await new Promise((r) => setTimeout(r, 200));
+        out.boldBefore = await window.__qalamTest.countBold();
+        out.directBold = window.__qalamTest.runSlot('text.bold');
+        await new Promise((r) => setTimeout(r, 400));
+        out.boldAfterDirect = await window.__qalamTest.countBold();
+        window.__qalamTest.runSlot('history.undo');
+        await new Promise((r) => setTimeout(r, 300));
+        const fire = (key, code) =>
+          document.body.dispatchEvent(
+            new KeyboardEvent('keydown', { key, code, keyCode: code, ctrlKey: true, bubbles: true, cancelable: true })
+          );
+        fire('b', 66);
+        await new Promise((r) => setTimeout(r, 400));
+        out.boldAfterCtrlB = await window.__qalamTest.countBold();
+        fire('b', 66);
+        await new Promise((r) => setTimeout(r, 400));
+        out.boldAfterSecondCtrlB = await window.__qalamTest.countBold();
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'z', code: 90, keyCode: 90, ctrlKey: true, bubbles: true, cancelable: true })
+        );
+        await new Promise((r) => setTimeout(r, 400));
+        out.boldAfterUndo = await window.__qalamTest.countBold();
+        return out;
+      },
       exportText: async () => {
         const editor = getEditor();
         const buf = await editor.save();
@@ -774,7 +895,7 @@ export default function App() {
         active: activeIdRef.current,
       }),
     };
-  }, [addTabWithDocument, getEditor, markDirty, selectTab, exportAs]);
+  }, [addTabWithDocument, getEditor, markDirty, selectTab, exportAs, runSlot]);
 
   /* Test hook: make an edit so autosave and recovery can be exercised. */
   useEffect(() => {
@@ -837,6 +958,44 @@ export default function App() {
     }, 3000);
     return () => clearTimeout(timer);
   }, []);
+
+  /* Test hook: does the editor already handle Word's own shortcuts? */
+  useEffect(() => {
+    if (!location.search.includes('autotest=shortcuts')) return undefined;
+    const timer = setTimeout(async () => {
+      try {
+        const out = await window.__qalamTest.probeShortcuts();
+        document.body.dataset.shortcuts = JSON.stringify(out);
+      } catch (err) {
+        document.body.dataset.shortcuts = JSON.stringify({ error: String(err) });
+      }
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  /* Test hook: add a header, a footer and a page number, then save for inspection. */
+  useEffect(() => {
+    if (!location.search.includes('autotest=headers')) return undefined;
+    const timer = setTimeout(async () => {
+      try {
+        const t = window.__qalamTest;
+        const results = {
+          header: t.runSlot('insert.header'),
+          footer: t.runSlot('insert.footer'),
+          pageNumber: t.runSlot('insert.pageNumber'),
+          comment: t.runSlot('review.addComment'),
+        };
+        await new Promise((r) => setTimeout(r, 800));
+        const editor = getEditor();
+        const buf = await editor.save();
+        await fetch('/save?name=out-headers.docx', { method: 'POST', body: new Uint8Array(buf) });
+        document.body.dataset.headers = JSON.stringify(results);
+      } catch (err) {
+        document.body.dataset.headers = JSON.stringify({ error: String(err) });
+      }
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [getEditor]);
 
   /* Browser-side run of the same self test the desktop shell calls. */
   useEffect(() => {
@@ -986,6 +1145,18 @@ export default function App() {
                   </button>
                   <button type="button" onClick={() => setTemplatesOpen(true)} title="قوالب جاهزة">
                     قوالب
+                  </button>
+                  <button type="button" onClick={() => runSlot('insert.header')} title="رأس الصفحة">
+                    رأس
+                  </button>
+                  <button type="button" onClick={() => runSlot('insert.footer')} title="تذييل الصفحة">
+                    تذييل
+                  </button>
+                  <button type="button" onClick={() => runSlot('insert.pageNumber')} title="رقم الصفحة">
+                    رقم صفحة
+                  </button>
+                  <button type="button" onClick={() => runSlot('review.addComment')} title="إضافة تعليق">
+                    تعليق
                   </button>
                 </div>
               )}
