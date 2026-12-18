@@ -90,6 +90,9 @@ function createWebViewBridge(core) {
       await call('print');
       return { ok: true };
     },
+    async spellCheck(items) {
+      return call('spell', { items });
+    },
     async exportPdf({ path, suggestedName, pageWidthInches, pageHeightInches }) {
       const res = await call('exportPdf', {
         path: path || null,
@@ -167,6 +170,9 @@ function createBrowserBridge() {
     async print() {
       window.print();
       return { ok: true };
+    },
+    async spellCheck() {
+      return { ok: false, results: [] };
     },
     async exportPdf() {
       window.print();

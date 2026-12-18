@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
+using DocEdit.Core;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
@@ -26,6 +27,8 @@ public class MainWindow : Window
     private readonly string? _startupFile;
     private readonly bool _selfTest;
     private readonly string? _selfTestReport;
+    private string? _editorRoot;
+    private SpellChecker? _spell;
     private bool _dirty;
     private bool _allowClose;
     private TaskCompletionSource<bool>? _saveRequest;
@@ -94,6 +97,7 @@ public class MainWindow : Window
         try
         {
             var webRoot = EnsureEditorFiles();
+            _editorRoot = webRoot;
             var userData = Path.Combine(AppLog.StateFolder(), "WebView2");
             var environment = await CoreWebView2Environment.CreateAsync(null, userData);
             await _web.EnsureCoreWebView2Async(environment);
@@ -261,6 +265,10 @@ public class MainWindow : Window
                         GetString(root, "kind")));
                     break;
 
+                case "spell":
+                    Reply(id, CheckSpelling(root));
+                    break;
+
                 case "print":
                     _web.CoreWebView2.ShowPrintUI(CoreWebView2PrintDialogKind.Browser);
                     Reply(id, new Dictionary<string, object?> { ["ok"] = true });
@@ -401,6 +409,62 @@ public class MainWindow : Window
         catch (Exception ex)
         {
             AppLog.Write("save failed", ex);
+            return Fail(AppLog.Friendly(ex));
+        }
+    }
+
+    /// <summary>
+    /// Checks a batch of paragraphs against the dictionaries and returns the words that are
+    /// not known, as offsets inside each paragraph. Runs on the shell's thread pool so typing
+    /// never waits for it.
+    /// </summary>
+    private Dictionary<string, object?> CheckSpelling(JsonElement root)
+    {
+        try
+        {
+            var folder = Path.Combine(_editorRoot ?? EnsureEditorFiles(), "dict");
+            _spell ??= new SpellChecker(folder);
+
+            var results = new List<Dictionary<string, object?>>();
+            if (root.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in items.EnumerateArray())
+                {
+                    var key = item.TryGetProperty("key", out var k) ? k.GetString() : null;
+                    var text = item.TryGetProperty("text", out var t) ? t.GetString() : null;
+                    if (key is null || text is null)
+                    {
+                        continue;
+                    }
+
+                    var spans = new List<int[]>();
+                    var words = new List<string>();
+                    foreach (var (word, start, length) in _spell.Misspelled(text))
+                    {
+                        spans.Add(new[] { start, length });
+                        words.Add(word);
+                    }
+
+                    results.Add(new Dictionary<string, object?>
+                    {
+                        ["key"] = key,
+                        ["words"] = words,
+                        ["spans"] = spans,
+                    });
+                }
+            }
+
+            return new Dictionary<string, object?>
+            {
+                ["ok"] = true,
+                ["arabic"] = _spell.ArabicAvailable,
+                ["english"] = _spell.EnglishAvailable,
+                ["results"] = results,
+            };
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("spell check failed", ex);
             return Fail(AppLog.Friendly(ex));
         }
     }

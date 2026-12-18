@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DocxEditor, useFonts } from '@docx-editor.dev/react';
 import { commandForSlot, acceptedTextRanges } from '@docx-editor.dev/core/editor';
-import { misspelled, warmUp } from './spell.js';
+import { checkParagraphs, available as spellAvailable } from './spell.js';
 import { packagedFonts } from '@docx-editor.dev/fonts';
 import '@docx-editor.dev/core/styles/editor.css';
 import { ar } from '@docx-editor.dev/i18n/ar';
@@ -576,22 +576,37 @@ export default function App() {
     [getEditor, setNotice]
   );
 
-  /* Spell checking: underline what neither dictionary accepts. */
+  /* Spell checking: ask the shell which words it does not know, then underline them. */
   const runSpelling = useCallback(async () => {
     const editor = getEditor();
-    if (!editor || !spellOn) return;
-    let total = 0;
+    if (!editor || !spellOn || !spellAvailable()) return;
     try {
       const paragraphs = editor.getParagraphs ? editor.getParagraphs() : [];
-      const ranges = [];
-      for (const paragraph of paragraphs) {
+      const items = [];
+      const byKey = new Map();
+      paragraphs.forEach((paragraph, index) => {
         const text = paragraph.acceptedText ?? paragraph.text ?? '';
-        if (!text || text.length < 2) continue;
-        const bad = await misspelled(text);
-        total += bad.length;
-        for (const token of bad) {
+        if (!text || text.length < 2) return;
+        const key = String(index);
+        items.push({ key, text });
+        byKey.set(key, paragraph);
+      });
+
+      const answer = await checkParagraphs(items);
+      if (!answer.ok) {
+        setSpellReady(false);
+        return;
+      }
+
+      const ranges = [];
+      let total = 0;
+      for (const result of answer.results) {
+        const paragraph = byKey.get(result.key);
+        if (!paragraph) continue;
+        total += (result.spans || []).length;
+        for (const [start, length] of result.spans || []) {
           try {
-            for (const range of acceptedTextRanges(paragraph, token.start, token.end)) {
+            for (const range of acceptedTextRanges(paragraph, start, start + length)) {
               ranges.push({ ...range, kind: 'spelling' });
             }
           } catch (err) {
@@ -599,7 +614,9 @@ export default function App() {
           }
         }
       }
+
       editor.setHighlights('spelling', ranges);
+      setSpellReady(true);
       setSpellCount(total);
       document.body.dataset.spelling = String(total);
     } catch (err) {
@@ -608,21 +625,17 @@ export default function App() {
   }, [getEditor, spellOn]);
 
   useEffect(() => {
+    const editor = getEditor();
     if (!spellOn) {
-      const editor = getEditor();
       if (editor && editor.setHighlights) editor.setHighlights('spelling', []);
       setSpellCount(0);
       return undefined;
     }
     let cancelled = false;
-    (async () => {
-      const ready = await warmUp(['en']);
-      if (!cancelled) setSpellReady(Boolean(ready.en));
-      if (!cancelled) await runSpelling();
-    })();
+    runSpelling();
     const timer = setInterval(() => {
       if (!cancelled) runSpelling();
-    }, 4000);
+    }, 3000);
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -1244,6 +1257,14 @@ export default function App() {
                   </button>
                   <button type="button" onClick={() => setTemplatesOpen(true)} title="قوالب جاهزة">
                     قوالب
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSpellOn((v) => !v)}
+                    title="تدقيق إملائي (عربي وإنجليزي)"
+                    data-active={spellOn || undefined}
+                  >
+                    {spellOn ? 'تدقيق ✓' : 'تدقيق'}
                   </button>
                   <button type="button" onClick={() => runSlot('insert.header')} title="رأس الصفحة">
                     رأس

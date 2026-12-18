@@ -36,6 +36,10 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\DocEdit.Core\DocEdit.Core.csproj" />
+  </ItemGroup>
+
   <!-- The built editor UI is packed into one zip and embedded in the exe. -->
   <ItemGroup>
     <EmbeddedResource Include="$(IntermediateOutputPath)web.zip" LogicalName="DocEdit.web.zip" />
