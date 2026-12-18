@@ -1,16 +1,15 @@
 /*
- * Crash recovery: a shadow copy of the document, written on a timer while there are
- * unsaved edits, and offered back on the next launch. It never overwrites the
- * person's file; restoring only puts the bytes back in the editor.
+ * Crash recovery: one shadow copy per open document, written on a timer while that
+ * document has unsaved edits, and offered back on the next launch. Saving one document
+ * clears only its own copy. Nothing here ever overwrites a file on disk.
  */
 
 const DB_NAME = 'warqly-recovery';
 const STORE = 'shadow';
-const KEY = 'current';
 
 function openDb() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(DB_NAME, 2);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
@@ -20,12 +19,12 @@ function openDb() {
   });
 }
 
-export async function writeShadow(record) {
+export async function writeShadow(key, record) {
   try {
     const db = await openDb();
     await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put(record, KEY);
+      tx.objectStore(STORE).put({ ...record, key }, key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -36,28 +35,28 @@ export async function writeShadow(record) {
   }
 }
 
-export async function readShadow() {
+export async function readShadows() {
   try {
     const db = await openDb();
-    const value = await new Promise((resolve, reject) => {
+    const values = await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, 'readonly');
-      const request = tx.objectStore(STORE).get(KEY);
-      request.onsuccess = () => resolve(request.result);
+      const request = tx.objectStore(STORE).getAll();
+      request.onsuccess = () => resolve(request.result || []);
       request.onerror = () => reject(request.error);
     });
     db.close();
-    return value || null;
+    return values.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
   } catch (err) {
-    return null;
+    return [];
   }
 }
 
-export async function clearShadow() {
+export async function clearShadow(key) {
   try {
     const db = await openDb();
     await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).delete(KEY);
+      tx.objectStore(STORE).delete(key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });

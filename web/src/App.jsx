@@ -8,7 +8,7 @@ import { ar } from '@docx-editor.dev/i18n/ar';
 import { BLANK_DOCX_B64 } from './blankDocx.js';
 import { host as api } from './host.js';
 import { preflight } from './preflight.js';
-import { writeShadow, readShadow, clearShadow } from './recovery.js';
+import { writeShadow, readShadows, clearShadow } from './recovery.js';
 import { convertDocx } from './exportText.js';
 import './app.css';
 
@@ -20,6 +20,11 @@ function b64ToBytes(b64) {
 }
 
 let tabSeq = 0;
+
+/* One shadow per document: its path when it has one, its tab id until it does. */
+function shadowKey(tab) {
+  return tab.path ? `path:${tab.path}` : `tab:${tab.id}`;
+}
 
 function blankTab(name) {
   tabSeq += 1;
@@ -265,6 +270,8 @@ export default function App() {
   }, []);
 
   const editorsRef = useRef(new Map());
+  const armedRef = useRef(new Map());
+  const revisionRef = useRef(0);
   const tabsRef = useRef(tabs);
   const activeIdRef = useRef(activeId);
   const statsTimer = useRef(0);
@@ -295,10 +302,14 @@ export default function App() {
     (value, id) => {
       const target = id || activeIdRef.current;
       patchTab(target, { dirty: value });
-      if (target === activeIdRef.current && api.setDirty) api.setDirty(value);
     },
     [patchTab]
   );
+
+  /* The shell needs one answer for the whole window: dirty if ANY tab is. */
+  useEffect(() => {
+    if (api.setDirty) api.setDirty(tabs.some((t) => t.dirty));
+  }, [tabs]);
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -348,6 +359,17 @@ export default function App() {
 
   const addTabWithDocument = useCallback(
     (doc) => {
+      if (doc.path) {
+        const existing = tabsRef.current.find(
+          (t) => t.path && t.path.toLowerCase() === doc.path.toLowerCase()
+        );
+        if (existing) {
+          setActiveId(existing.id);
+          activeIdRef.current = existing.id;
+          setNotice({ kind: 'info', text: `«${existing.name}» مفتوح بالفعل، روحتله بدل ما أفتحه مرتين.` });
+          return existing;
+        }
+      }
       tabSeq += 1;
       const tab = {
         id: `tab-${tabSeq}`,
@@ -476,6 +498,7 @@ export default function App() {
       const tab = tabsRef.current.find((t) => t.id === activeIdRef.current);
       if (!editor || !tab) return false;
       setBusy(true);
+      const revisionAtSave = revisionRef.current;
       try {
         const buf = await editor.save();
         const bytes = new Uint8Array(buf);
@@ -493,9 +516,11 @@ export default function App() {
           if (api.reportSaveResult) api.reportSaveResult(false);
           return false;
         }
-        patchTab(tab.id, { path: res.path ?? tab.path, name: res.name ?? tab.name, dirty: false });
-        if (api.setDirty) api.setDirty(false);
-        clearShadow();
+        patchTab(tab.id, { path: res.path ?? tab.path, name: res.name ?? tab.name });
+        if (revisionRef.current === revisionAtSave) {
+          patchTab(tab.id, { dirty: false });
+        }
+        clearShadow(shadowKey(tab));
         setStatus('اتحفظ');
         if (api.reportSaveResult) api.reportSaveResult(true);
         return true;
@@ -551,8 +576,15 @@ export default function App() {
         if (kind === 'print') {
           preparePrint(editor);
           await new Promise((r) => setTimeout(r, 300));
+          // Tearing the print view down here would hand the print job blank pages:
+          // ShowPrintUI returns immediately. Clean up when printing is actually finished.
+          const done = () => {
+            window.removeEventListener('afterprint', done);
+            cleanupPrint();
+          };
+          window.addEventListener('afterprint', done);
+          setTimeout(done, 120000);
           const res = await api.print();
-          cleanupPrint();
           setStatus(res && res.ok === false ? 'الطباعة ما اشتغلتش' : 'اتفتحت نافذة الطباعة');
           return;
         }
@@ -642,35 +674,37 @@ export default function App() {
     };
   }, [getEditor, runSpelling, spellOn]);
 
-  /* Shadow copy every 30 s for every tab with unsaved edits. */
+  /* A shadow copy per document, so several open documents all survive a crash. */
   useEffect(() => {
     const timer = setInterval(async () => {
-      const tab = tabsRef.current.find((t) => t.id === activeIdRef.current);
-      const editor = getEditor();
-      if (!tab || !editor || !tab.dirty) return;
-      try {
-        const buf = await editor.save();
-        const saved = await writeShadow({
-          bytes: new Uint8Array(buf),
-          name: tab.name,
-          path: tab.path,
-          savedAt: Date.now(),
-        });
-        if (saved) document.body.dataset.autosave = String(Date.now());
-      } catch (err) {
-        /* a failed shadow copy must never interrupt typing */
+      for (const tab of tabsRef.current) {
+        if (!tab.dirty) continue;
+        const editor = editorsRef.current.get(tab.id);
+        if (!editor) continue;
+        try {
+          const buf = await editor.save();
+          const saved = await writeShadow(shadowKey(tab), {
+            bytes: new Uint8Array(buf),
+            name: tab.name,
+            path: tab.path,
+            savedAt: Date.now(),
+          });
+          if (saved) document.body.dataset.autosave = String(Date.now());
+        } catch (err) {
+          /* a failed shadow copy must never interrupt typing */
+        }
       }
     }, 30000);
     return () => clearInterval(timer);
-  }, [getEditor]);
+  }, []);
 
   /* On launch, offer back a copy that was never saved. */
   useEffect(() => {
     let alive = true;
     (async () => {
-      const shadow = await readShadow();
-      if (!alive || !shadow || !shadow.bytes) return;
-      setRecovery(shadow);
+      const shadows = await readShadows();
+      if (!alive || !shadows.length) return;
+      setRecovery(shadows);
     })();
     return () => {
       alive = false;
@@ -678,24 +712,28 @@ export default function App() {
   }, []);
 
   const restoreShadow = useCallback(() => {
-    if (!recovery) return;
-    addTabWithDocument({
-      bytes: new Uint8Array(recovery.bytes),
-      path: recovery.path,
-      name: recovery.name || 'مستند مسترجع.docx',
-    });
+    const shadows = recovery || [];
+    for (const shadow of shadows) {
+      addTabWithDocument({
+        bytes: new Uint8Array(shadow.bytes),
+        path: shadow.path,
+        name: shadow.name || 'مستند مسترجع.docx',
+      });
+      markDirty(true);
+      clearShadow(shadow.key);
+    }
     setRecovery(null);
-    markDirty(true);
-    setStatus('اترجعت النسخة غير المحفوظة');
-    setNotice({ kind: 'info', text: 'رجّعت النسخة غير المحفوظة. احفظ المستند عشان تثبّتها.' });
+    setStatus('اترجعت النسخ غير المحفوظة');
+    setNotice({ kind: 'info', text: 'رجّعت النسخ غير المحفوظة. احفظ كل مستند عشان تثبّته.' });
     setTimeout(refreshStats, 1200);
   }, [addTabWithDocument, markDirty, recovery, refreshStats, setNotice]);
 
   const discardShadow = useCallback(() => {
+    const shadows = recovery || [];
+    for (const shadow of shadows) clearShadow(shadow.key);
     setRecovery(null);
-    clearShadow();
-    setStatus('اتشالت النسخة غير المحفوظة');
-  }, []);
+    setStatus('اتشالت النسخ غير المحفوظة');
+  }, [recovery]);
 
   /*
    * Word's own keys. Each one is taken in the capture phase and stopped there, so the
@@ -863,12 +901,29 @@ export default function App() {
         add('garbage is rejected', !junkCheck.ok, junkCheck.message || 'accepted, which is wrong');
         const broken = preflight(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0]));
         add('encrypted file is named as encrypted', !broken.ok && broken.message.includes('كلمة سر'), broken.message);
-        const shadow = await readShadow();
-        add('recovery store reachable', shadow === null || typeof shadow === 'object', shadow ? 'a shadow copy is present' : 'empty');
+        const shadows = await readShadows();
+        add('recovery store reachable', Array.isArray(shadows), `${shadows.length} shadow copies`);
         return JSON.stringify({ ok: results.every((r) => r.ok), results });
       },
       stats: () => countStats(getEditor()),
       tabCount: () => tabsRef.current.length,
+      dirtyFlags: () => tabsRef.current.map((t) => ({ name: t.name, dirty: t.dirty })),
+      shadowCount: async () => (await readShadows()).length,
+      forceShadow: async () => {
+        for (const tab of tabsRef.current) {
+          if (!tab.dirty) continue;
+          const editor = editorsRef.current.get(tab.id);
+          if (!editor) continue;
+          const buf = await editor.save();
+          await writeShadow(shadowKey(tab), {
+            bytes: new Uint8Array(buf),
+            name: tab.name,
+            path: tab.path,
+            savedAt: Date.now(),
+          });
+        }
+        return true;
+      },
       spellCheckText: async (text) => {
         const bad = await misspelled(text);
         return { words: text.split(/\s+/).filter(Boolean).length, bad: bad.map((b) => b.word) };
@@ -1109,6 +1164,32 @@ export default function App() {
     return () => clearTimeout(timer);
   }, []);
 
+  /* Regression run for the audit findings that live in the page. */
+  useEffect(() => {
+    if (!location.search.includes('autotest=regress')) return undefined;
+    const timer = setTimeout(async () => {
+      const out = {};
+      try {
+        const t = window.__qalamTest;
+        out.afterLoad = t.dirtyFlags();
+        await t.replaceText('This paragraph runs left to right', 'EDITED IN TAB ONE');
+        await new Promise((r) => setTimeout(r, 400));
+        out.afterEditOne = t.dirtyFlags();
+        await t.addTabFromUrl('./fixtures/merged-cells.docx', 'second.docx');
+        await new Promise((r) => setTimeout(r, 1800));
+        await t.replaceText('merged across three columns', 'EDITED IN TAB TWO');
+        await new Promise((r) => setTimeout(r, 400));
+        out.afterEditTwo = t.dirtyFlags();
+        await t.forceShadow();
+        out.shadows = await t.shadowCount();
+      } catch (err) {
+        out.error = String(err);
+      }
+      document.body.dataset.regress = JSON.stringify(out);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, []);
+
   /* Browser-side run of the same self test the desktop shell calls. */
   useEffect(() => {
     if (!location.search.includes('selftest=1')) return undefined;
@@ -1161,6 +1242,7 @@ export default function App() {
   const title = (activeTab?.name || 'مستند.docx').replace(/\.docx$/i, '');
 
   useEffect(() => {
+    document.title = 'Warqly';
     if (api.setTitle) api.setTitle(title);
   }, [title]);
 
@@ -1220,9 +1302,14 @@ export default function App() {
               onReady={(editor) => {
                 editorsRef.current.set(tab.id, editor);
                 document.body.dataset.readyMs = String(Math.round(performance.now()));
+                // The editor reports a change while it mounts; edits only count after that.
+                armedRef.current.set(tab.id, false);
+                setTimeout(() => armedRef.current.set(tab.id, true), 1500);
                 setTimeout(refreshStats, 600);
               }}
               onChange={() => {
+                if (!armedRef.current.get(tab.id)) return;
+                revisionRef.current += 1;
                 if (!tabsRef.current.find((t) => t.id === tab.id)?.dirty) markDirty(true, tab.id);
                 if (tab.id === activeIdRef.current) scheduleStats();
               }}
@@ -1326,12 +1413,17 @@ export default function App() {
         <div className="qalam-modal-backdrop">
           <div className="qalam-modal" dir="rtl">
             <p>
-              فيه نسخة من «{recovery.name || 'مستند'}» اتعدّلت وانت مش محفوظها، من{' '}
-              {new Date(recovery.savedAt).toLocaleString('ar-EG')}. تفتحها؟
+              {recovery.length === 1
+                ? `فيه نسخة من «${recovery[0].name || 'مستند'}» اتعدّلت وانت مش محفوظها، من ${new Date(
+                    recovery[0].savedAt
+                  ).toLocaleString('ar-EG')}. تفتحها؟`
+                : `فيه ${recovery.length} مستندات اتعدّلوا وانت مش محفوظهم، آخرهم «${
+                    recovery[0].name || 'مستند'
+                  }» من ${new Date(recovery[0].savedAt).toLocaleString('ar-EG')}. تفتحهم كلهم؟`}
             </p>
             <div className="qalam-modal-actions">
               <button type="button" className="qalam-primary" onClick={restoreShadow}>
-                افتح النسخة
+                {recovery.length === 1 ? 'افتح النسخة' : 'افتح النسخ'}
               </button>
               <button type="button" onClick={discardShadow}>
                 امسحها

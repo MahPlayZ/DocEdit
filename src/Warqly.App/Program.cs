@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
@@ -39,11 +40,54 @@ public static class Program
             e.SetObserved();
         };
 
+        // One Warqly at a time: a second copy would let the same file be saved from two places.
+        using var single = new Mutex(true, @"Local\Warqly.SingleInstance", out var isFirst);
+        if (!isFirst && !selfTest)
+        {
+            try
+            {
+                if (EventWaitHandle.TryOpenExisting(@"Local\Warqly.Activate", out var activate))
+                {
+                    activate.Set();
+                }
+            }
+            catch
+            {
+                // the other copy may be starting up; nothing to do
+            }
+            return;
+        }
+
+        using var activateSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Warqly.Activate");
+
         try
         {
             var window = new MainWindow(args, selfTest);
             app.MainWindow = window;
             window.Show();
+
+            if (!selfTest)
+            {
+                var listener = new Thread(() =>
+                {
+                    while (activateSignal.WaitOne())
+                    {
+                        window.Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            if (window.WindowState == WindowState.Minimized)
+                            {
+                                window.WindowState = WindowState.Normal;
+                            }
+                            window.Activate();
+                        }));
+                    }
+                })
+                {
+                    IsBackground = true,
+                };
+                listener.Start();
+            }
+
             app.Run();
         }
         catch (Exception ex)

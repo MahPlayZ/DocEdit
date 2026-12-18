@@ -331,6 +331,7 @@ public class MainWindow : Window
     private Dictionary<string, object?> ReadDocument(string path)
     {
         var bytes = File.ReadAllBytes(path);
+        RememberFile(path);
         return new Dictionary<string, object?>
         {
             ["ok"] = true,
@@ -394,8 +395,30 @@ public class MainWindow : Window
                 target = dialog.FileName;
             }
 
-            File.WriteAllBytes(target, Convert.FromBase64String(dataB64));
-            _dirty = false;
+            var bytes = Convert.FromBase64String(dataB64);
+
+            // Refuse to overwrite a file that another program changed while it was open here.
+            _knownFiles.TryGetValue(target, out var known);
+            if (File.Exists(target) && FileStamp.Changed(target, known))
+            {
+                {
+                    var answer = MessageBox.Show(
+                        this,
+                        $"الملف \"{Path.GetFileName(target)}\" اتغيّر على الجهاز بعد ما فتحته (يمكن من Word أو من مزامنة).\n" +
+                        "لو حفظت دلوقتي هتكتب فوق النسخة الجديدة.\n\nتحفظ فوقها؟",
+                        "Warqly",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning,
+                        MessageBoxResult.No);
+                    if (answer != MessageBoxResult.Yes)
+                    {
+                        return new Dictionary<string, object?> { ["ok"] = false, ["canceled"] = true };
+                    }
+                }
+            }
+
+            AtomicFile.Write(target, bytes);
+            RememberFile(target);
             _saveRequest?.TrySetResult(true);
             _saveRequest = null;
 
@@ -412,6 +435,10 @@ public class MainWindow : Window
             return Fail(AppLog.Friendly(ex));
         }
     }
+
+    private readonly Dictionary<string, FileStamp?> _knownFiles = new(StringComparer.OrdinalIgnoreCase);
+
+    private void RememberFile(string path) => _knownFiles[path] = FileStamp.Capture(path);
 
     /// <summary>
     /// Checks a batch of paragraphs against the dictionaries and returns the words that are
@@ -615,7 +642,17 @@ public class MainWindow : Window
         {
             _allowClose = true;
             Close();
+            return;
         }
+
+        // Say why the window is still here instead of leaving a silent, stuck-looking app.
+        MessageBox.Show(
+            this,
+            "المستند ما اتحفظش، فالنافذة هتفضل مفتوحة عشان التعديلات متضيعش.\n" +
+            "لو مش عايز تحفظ، اقفل تاني واختار «تجاهل».",
+            "Warqly",
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
     }
 
     private async Task<bool> RequestSaveAsync()

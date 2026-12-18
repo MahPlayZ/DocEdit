@@ -51,4 +51,42 @@ Console.WriteLine("known words rejected: " + string.Join(", ", known.Where(w => 
 Console.WriteLine("nonsense accepted: " + string.Join(", ", wrong.Where(checker.Correct)));
 Console.WriteLine("suggestions for كككك: " + string.Join(", ", checker.Suggest("كككك")));
 Console.WriteLine("suggestions for paragraf: " + string.Join(", ", checker.Suggest("paragraf")));
-return 0;
+
+// --- regression: a save must never leave a half-written document, and must notice a file
+// that changed underneath it (audit findings 1 and 6).
+var failures = 0;
+void Check(string name, bool ok, string detail = "")
+{
+    Console.WriteLine((ok ? "PASS " : "FAIL ") + name + (detail.Length > 0 ? " - " + detail : ""));
+    if (!ok)
+    {
+        failures += 1;
+    }
+}
+
+var work = Path.Combine(Path.GetTempPath(), "warqly-test-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(work);
+var target = Path.Combine(work, "doc.docx");
+File.WriteAllBytes(target, new byte[] { 1, 2, 3 });
+AtomicFile.Write(target, new byte[] { 4, 5, 6, 7 });
+Check("atomic save writes the new bytes", File.ReadAllBytes(target).SequenceEqual(new byte[] { 4, 5, 6, 7 }));
+Check("atomic save keeps the previous version as .bak",
+    File.Exists(target + ".bak") && File.ReadAllBytes(target + ".bak").SequenceEqual(new byte[] { 1, 2, 3 }));
+Check("atomic save leaves no temporary file", !Directory.GetFiles(work, "*.saving").Any());
+
+AtomicFile.Write(target, new byte[] { 9, 9 });
+Check("second save rolls .bak to the previous version",
+    File.ReadAllBytes(target + ".bak").SequenceEqual(new byte[] { 4, 5, 6, 7 }));
+
+var stamp = FileStamp.Capture(target);
+Check("an untouched file is not reported as changed", !FileStamp.Changed(target, stamp));
+File.AppendAllText(target, "changed elsewhere");
+Check("a file changed on disk is reported as changed", FileStamp.Changed(target, stamp));
+
+var fresh = Path.Combine(work, "new.docx");
+AtomicFile.Write(fresh, new byte[] { 7 });
+Check("a new file is written without a backup", File.Exists(fresh) && !File.Exists(fresh + ".bak"));
+
+Directory.Delete(work, true);
+Console.WriteLine(failures == 0 ? "all checks passed" : failures + " checks failed");
+return failures == 0 ? 0 : 1;

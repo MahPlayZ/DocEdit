@@ -27,6 +27,9 @@ function children(el, tag) {
   return out;
 }
 
+const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+
 function runText(run) {
   let text = '';
   for (const node of run.children) {
@@ -36,6 +39,15 @@ function runText(run) {
     else if (node.localName === 'br') text += '\n';
   }
   return text;
+}
+
+/** The first image relationship inside a run, if it has one. */
+function runImage(run, rels) {
+  const blip = run.getElementsByTagNameNS(A, 'blip')[0];
+  if (!blip) return null;
+  const id = blip.getAttributeNS(R, 'embed') || blip.getAttribute('r:embed');
+  const target = id ? rels.get(id) : null;
+  return target ? target.replace(/^\//, '') : null;
 }
 
 function runStyle(run) {
@@ -48,7 +60,7 @@ function runStyle(run) {
   };
 }
 
-function paragraphInfo(par) {
+function paragraphInfo(par, rels) {
   const pPr = child(par, 'pPr');
   const styleEl = child(pPr, 'pStyle');
   const style = attr(styleEl, 'val') || 'Normal';
@@ -58,9 +70,15 @@ function paragraphInfo(par) {
   const bidi = Boolean(child(pPr, 'bidi'));
 
   let inlines = '';
+  const images = [];
   for (const node of par.children) {
     if (node.namespaceURI !== W) continue;
     if (node.localName === 'r') {
+      const image = runImage(node, rels);
+      if (image) {
+        images.push(image);
+        continue;
+      }
       const text = runText(node);
       if (!text) continue;
       const { bold, italic, underline } = runStyle(node);
@@ -70,9 +88,16 @@ function paragraphInfo(par) {
       if (underline) piece = `<u>${piece}</u>`;
       inlines += piece;
     } else if (node.localName === 'hyperlink') {
+      const id = node.getAttributeNS(R, 'id') || node.getAttribute('r:id');
+      const url = id ? rels.get(id) : null;
+      const parts = [];
       for (const run of children(node, 'r')) {
-        inlines += runText(run);
+        const text = runText(run);
+        if (text) parts.push(text);
       }
+      const label = parts.join('');
+      if (!label) continue;
+      inlines += url ? `[${label}](${url})` : label;
     }
   }
 
@@ -86,14 +111,14 @@ function paragraphInfo(par) {
   const listKind = listMatch ? listMatch[1].toLowerCase() : numbered ? 'number' : null;
   const level = listMatch && listMatch[2] ? Number(listMatch[2]) - 1 : ilvl ?? 0;
 
-  return { style, heading, listKind, ilvl: level, bidi, inlines };
+  return { style, heading, listKind, ilvl: level, bidi, inlines, images };
 }
 
-function tableToMarkdown(table) {
+function tableToMarkdown(table, rels) {
   const rows = children(table, 'tr').map((row) =>
     children(row, 'tc').map((cell) =>
       children(cell, 'p')
-        .map((p) => paragraphInfo(p).inlines.replace(/\n/g, ' ').trim())
+        .map((p) => paragraphInfo(p, rels).inlines.replace(/\n/g, ' ').trim())
         .join(' ')
     )
   );
@@ -116,39 +141,62 @@ function inlineToHtml(markdown) {
 }
 
 export function convertDocx(bytes) {
-  const entries = unzipSync(bytes, { filter: (f) => f.name === 'word/document.xml' });
+  const entries = unzipSync(bytes);
   const xmlText = entries['word/document.xml'];
   if (!xmlText) throw new Error('no document.xml');
   const doc = new DOMParser().parseFromString(strFromU8(xmlText), 'application/xml');
+
+  // Relationships carry the real targets: hyperlink URLs and image files.
+  const rels = new Map();
+  if (entries['word/_rels/document.xml.rels']) {
+    const relDoc = new DOMParser().parseFromString(
+      strFromU8(entries['word/_rels/document.xml.rels']),
+      'application/xml'
+    );
+    for (const rel of relDoc.getElementsByTagName('Relationship')) {
+      rels.set(rel.getAttribute('Id'), rel.getAttribute('Target'));
+    }
+  }
   const body = doc.getElementsByTagNameNS(W, 'body')[0];
   if (!body) throw new Error('no body');
 
   const md = [];
   const html = [];
-  const listStack = [];
+  let htmlList = null;
 
   const walk = (node) => {
     for (const el of node.children) {
       if (el.namespaceURI !== W) continue;
       if (el.localName === 'p') {
-        const info = paragraphInfo(el);
+        const info = paragraphInfo(el, rels);
         const text = info.inlines.trim();
         if (info.heading) {
           md.push(`${'#'.repeat(Math.min(info.heading, 6))} ${text}`);
           html.push(`<h${Math.min(info.heading, 6)}>${inlineToHtml(text)}</h${Math.min(info.heading, 6)}>`);
         } else if (info.listKind) {
-          const indent = '  '.repeat(info.ilvl);
+          const width = info.listKind === 'bullet' ? 2 : 4;
+          const indent = ' '.repeat(width * info.ilvl);
           const marker = info.listKind === 'bullet' ? '-' : '1.';
           md.push(`${indent}${marker} ${text}`);
-          html.push(`<li dir="${info.bidi ? 'rtl' : 'ltr'}">${inlineToHtml(text)}</li>`);
+          const tag = info.listKind === 'bullet' ? 'ul' : 'ol';
+          if (htmlList !== tag) {
+            if (htmlList) html.push(`</${htmlList}>`);
+            html.push(`<${tag} dir="${info.bidi ? 'rtl' : 'ltr'}">`);
+            htmlList = tag;
+          }
+          html.push(`<li>${inlineToHtml(text)}</li>`);
         } else if (text) {
           md.push(text);
           html.push(`<p dir="${info.bidi ? 'rtl' : 'ltr'}">${inlineToHtml(text)}</p>`);
         } else {
           md.push('');
         }
+        for (const image of info.images || []) {
+          md.push(`![](${image})`);
+          html.push(`<p><img src="${escapeHtml(image)}" alt="" style="max-width:100%"></p>`);
+        }
       } else if (el.localName === 'tbl') {
-        const table = tableToMarkdown(el);
+        const table = tableToMarkdown(el, rels);
         if (table) {
           md.push('', table, '');
           html.push('<table border="1" cellspacing="0" cellpadding="4">');
@@ -156,7 +204,7 @@ export function convertDocx(bytes) {
             html.push('<tr>');
             children(row, 'tc').forEach((cell) => {
               const cellText = children(cell, 'p')
-                .map((p) => paragraphInfo(p).inlines.trim())
+                .map((p) => paragraphInfo(p, rels).inlines.trim())
                 .join(' ');
               html.push(`<td>${inlineToHtml(cellText)}</td>`);
             });
@@ -172,6 +220,10 @@ export function convertDocx(bytes) {
   };
 
   walk(body);
+  if (htmlList) {
+    html.push(`</${htmlList}>`);
+    htmlList = null;
+  }
 
   const markdown = md.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
   const body_html = html.join('\n');
