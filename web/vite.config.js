@@ -5,6 +5,18 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   optimizeDeps: { exclude: ['hunspell-asm'] },
+  resolve: {
+    alias: [
+      {
+        find: /hunspell-asm\/dist\/esm\/lib\/node\/hunspell\.js/,
+        replacement: 'hunspell-asm/dist/esm/lib/browser/hunspell.js',
+      },
+      {
+        find: /hunspell-asm\/dist\/cjs\/lib\/node\/hunspell\.js/,
+        replacement: 'hunspell-asm/dist/cjs/lib/browser/hunspell.js',
+      },
+    ],
+  },
   build: {
     outDir: 'dist',
     target: 'chrome120',
