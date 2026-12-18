@@ -64,6 +64,24 @@ void Check(string name, bool ok, string detail = "")
     }
 }
 
+// --- regression: the person's own words, added and removed, survive a restart.
+var first = new SpellChecker(dictFolder);
+var arabicName = "بلومبيرغ";
+var englishName = "Warqly";
+Check("a name is unknown before it is added", !first.Correct(arabicName));
+first.AddUserWord("ar", arabicName);
+first.AddUserWord("en", englishName);
+Check("an added Arabic word is accepted", first.Correct(arabicName));
+Check("an added English word is accepted", first.Correct(englishName));
+Check("the added words are listed", first.UserWords("ar").Contains(arabicName) && first.UserWords("en").Contains(englishName));
+
+var second = new SpellChecker(dictFolder);
+Check("the added words survive a restart", second.Correct(arabicName) && second.Correct(englishName));
+second.RemoveUserWord("ar", arabicName);
+Check("a removed word is flagged again", !second.Correct(arabicName));
+Check("removing one language leaves the other", second.Correct(englishName));
+second.RemoveUserWord("en", englishName);
+
 var work = Path.Combine(Path.GetTempPath(), "warqly-test-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(work);
 var target = Path.Combine(work, "doc.docx");

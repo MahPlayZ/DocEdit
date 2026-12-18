@@ -93,6 +93,9 @@ function createWebViewBridge(core) {
     async spellCheck(items) {
       return call('spell', { items });
     },
+    async userDictionary(payload) {
+      return call('userdict', payload || {});
+    },
     async exportPdf({ path, suggestedName, pageWidthInches, pageHeightInches }) {
       const res = await call('exportPdf', {
         path: path || null,
@@ -173,6 +176,9 @@ function createBrowserBridge() {
     },
     async spellCheck() {
       return { ok: false, results: [] };
+    },
+    async userDictionary() {
+      return { ok: false, words: [] };
     },
     async exportPdf() {
       window.print();

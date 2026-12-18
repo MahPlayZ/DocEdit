@@ -27,6 +27,12 @@ export async function checkParagraphs(items) {
   return res;
 }
 
+export async function userDictionary(payload) {
+  if (typeof host.userDictionary !== 'function') return { ok: false, words: [] };
+  const res = await host.userDictionary(payload || {});
+  return res && res.ok ? res : { ok: false, words: [], path: res && res.path };
+}
+
 export async function suggest(word) {
   if (typeof host.spellSuggest !== 'function') return [];
   const res = await host.spellSuggest(word);

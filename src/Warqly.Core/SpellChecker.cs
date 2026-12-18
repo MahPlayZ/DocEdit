@@ -27,6 +27,8 @@ public sealed class SpellChecker : IDisposable
     private readonly WordList? _arabic;
     private readonly WordList? _english;
     private readonly Dictionary<string, bool> _cache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<string>> _userWords = new(StringComparer.OrdinalIgnoreCase);
+    private readonly string _userWordFolder;
 
     public bool ArabicAvailable => _arabic is not null;
     public bool EnglishAvailable => _english is not null;
@@ -35,7 +37,83 @@ public sealed class SpellChecker : IDisposable
     {
         _arabic = TryLoad(dictionaryFolder, "ar");
         _english = TryLoad(dictionaryFolder, "en");
+        _userWordFolder = dictionaryFolder;
+        foreach (var language in new[] { "ar", "en" })
+        {
+            _userWords[language] = LoadUserWords(language);
+        }
     }
+
+    private string UserWordPath(string language) =>
+        Path.Combine(_userWordFolder, "userdict-" + language + ".txt");
+
+    private HashSet<string> LoadUserWords(string language)
+    {
+        var words = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            var path = UserWordPath(language);
+            if (File.Exists(path))
+            {
+                foreach (var line in File.ReadAllLines(path))
+                {
+                    var word = line.Trim();
+                    if (word.Length > 0 && !word.StartsWith('#'))
+                    {
+                        words.Add(word);
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // an unreadable user list must not stop checking
+        }
+        return words;
+    }
+
+    public IReadOnlyList<string> UserWords(string language) =>
+        _userWords.TryGetValue(language, out var words) ? words.OrderBy(w => w, StringComparer.Ordinal).ToList() : new List<string>();
+
+    public bool AddUserWord(string language, string word)
+    {
+        if (string.IsNullOrWhiteSpace(word) || !_userWords.TryGetValue(language, out var words))
+        {
+            return false;
+        }
+        if (!words.Add(word.Trim()))
+        {
+            return true;
+        }
+        _cache.Clear();
+        return SaveUserWords(language);
+    }
+
+    public bool RemoveUserWord(string language, string word)
+    {
+        if (!_userWords.TryGetValue(language, out var words) || !words.Remove(word.Trim()))
+        {
+            return false;
+        }
+        _cache.Clear();
+        return SaveUserWords(language);
+    }
+
+    private bool SaveUserWords(string language)
+    {
+        try
+        {
+            Directory.CreateDirectory(_userWordFolder);
+            File.WriteAllLines(UserWordPath(language), _userWords[language].OrderBy(w => w, StringComparer.Ordinal));
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static string LanguageOf(string word) => HasArabic(word) ? "ar" : "en";
 
     private static WordList? TryLoad(string folder, string language)
     {
@@ -130,6 +208,13 @@ public sealed class SpellChecker : IDisposable
         if (_cache.TryGetValue(word, out var cached))
         {
             return cached;
+        }
+
+        var language = HasArabic(word) ? "ar" : "en";
+        if (_userWords.TryGetValue(language, out var mine) && mine.Contains(word))
+        {
+            _cache[word] = true;
+            return true;
         }
 
         var dictionary = HasArabic(word) ? _arabic : _english;

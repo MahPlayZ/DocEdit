@@ -269,6 +269,10 @@ public class MainWindow : Window
                     Reply(id, CheckSpelling(root));
                     break;
 
+                case "userdict":
+                    Reply(id, UserDictionary(GetString(root, "action"), GetString(root, "language"), GetString(root, "word")));
+                    break;
+
                 case "print":
                     _web.CoreWebView2.ShowPrintUI(CoreWebView2PrintDialogKind.Browser);
                     Reply(id, new Dictionary<string, object?> { ["ok"] = true });
@@ -492,6 +496,42 @@ public class MainWindow : Window
         catch (Exception ex)
         {
             AppLog.Write("spell check failed", ex);
+            return Fail(AppLog.Friendly(ex));
+        }
+    }
+
+    /// <summary>
+    /// The words a person added to their own dictionary: list them, add one, remove one.
+    /// They live in %LOCALAPPDATA%\Warqly as plain text, one word per line, per language.
+    /// </summary>
+    private Dictionary<string, object?> UserDictionary(string? action, string? language, string? word)
+    {
+        try
+        {
+            var folder = Path.Combine(_editorRoot ?? EnsureEditorFiles(), "dict");
+            _spell ??= new SpellChecker(folder);
+            var lang = string.IsNullOrWhiteSpace(language) ? "en" : language;
+
+            if (string.Equals(action, "add", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(word))
+            {
+                _spell.AddUserWord(lang, word);
+            }
+            else if (string.Equals(action, "remove", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(word))
+            {
+                _spell.RemoveUserWord(lang, word);
+            }
+
+            return new Dictionary<string, object?>
+            {
+                ["ok"] = true,
+                ["language"] = lang,
+                ["words"] = _spell.UserWords(lang),
+                ["path"] = Path.Combine(folder, "userdict-" + lang + ".txt"),
+            };
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("user dictionary failed", ex);
             return Fail(AppLog.Friendly(ex));
         }
     }

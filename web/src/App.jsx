@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DocxEditor, useFonts } from '@docx-editor.dev/react';
 import { commandForSlot, acceptedTextRanges } from '@docx-editor.dev/core/editor';
-import { checkParagraphs, available as spellAvailable } from './spell.js';
+import { checkParagraphs, available as spellAvailable, userDictionary } from './spell.js';
 import { packagedFonts } from '@docx-editor.dev/fonts';
 import '@docx-editor.dev/core/styles/editor.css';
 import { ar } from '@docx-editor.dev/i18n/ar';
@@ -264,6 +264,10 @@ export default function App() {
   const [spellOn, setSpellOn] = useState(false);
   const [spellReady, setSpellReady] = useState(false);
   const [spellCount, setSpellCount] = useState(0);
+  const [spellWords, setSpellWords] = useState([]);
+  const [userWords, setUserWords] = useState({ ar: [], en: [] });
+  const [userWordsPath, setUserWordsPath] = useState('');
+  const ignoredRef = useRef(new Set());
 
   const setNotice = useCallback((value) => {
     setNoticeState(value);
@@ -639,12 +643,12 @@ export default function App() {
       }
 
       const ranges = [];
-      let total = 0;
+      const found = new Map();
       for (const result of answer.results) {
         const paragraph = byKey.get(result.key);
         if (!paragraph) continue;
-        total += (result.spans || []).length;
         for (const [start, length] of result.spans || []) {
+          const word = result.words && result.words.length ? null : null;
           try {
             for (const range of acceptedTextRanges(paragraph, start, start + length)) {
               ranges.push({ ...range, kind: 'spelling' });
@@ -653,9 +657,23 @@ export default function App() {
             /* a range that cannot be placed is skipped */
           }
         }
+        (result.words || []).forEach((word) => {
+          if (!ignoredRef.current.has(word)) found.set(word, (found.get(word) || 0) + 1);
+        });
       }
+      const total = [...found.values()].reduce((a, b) => a + b, 0);
+      setSpellWords(
+        [...found.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 40)
+          .map(([word, count]) => ({ word, count }))
+      );
 
-      editor.setHighlights('spelling', ranges);
+      const visible = ranges.filter((range) => {
+        const text = String(range.text || '');
+        return !ignoredRef.current.has(text);
+      });
+      editor.setHighlights('spelling', visible.length ? visible : []);
       setSpellReady(true);
       setSpellCount(total);
       document.body.dataset.spelling = String(total);
@@ -681,6 +699,49 @@ export default function App() {
       clearInterval(timer);
     };
   }, [getEditor, runSpelling, spellOn]);
+
+  const refreshUserWords = useCallback(async () => {
+    if (!spellAvailable()) return;
+    const ar = await userDictionary({ action: 'list', language: 'ar' });
+    const en = await userDictionary({ action: 'list', language: 'en' });
+    setUserWords({ ar: ar.words || [], en: en.words || [] });
+    setUserWordsPath(ar.path || en.path || '');
+  }, []);
+
+  const ignoreWord = useCallback(
+    (word) => {
+      ignoredRef.current.add(word);
+      setSpellWords((list) => list.filter((entry) => entry.word !== word));
+      runSpelling();
+    },
+    [runSpelling]
+  );
+
+  const addWord = useCallback(
+    async (word) => {
+      const language = /[\u0621-\u064A]/.test(word) ? 'ar' : 'en';
+      await userDictionary({ action: 'add', language, word });
+      ignoredRef.current.add(word);
+      setSpellWords((list) => list.filter((entry) => entry.word !== word));
+      await refreshUserWords();
+      runSpelling();
+    },
+    [refreshUserWords, runSpelling]
+  );
+
+  const removeUserWord = useCallback(
+    async (language, word) => {
+      await userDictionary({ action: 'remove', language, word });
+      ignoredRef.current.delete(word);
+      await refreshUserWords();
+      runSpelling();
+    },
+    [refreshUserWords, runSpelling]
+  );
+
+  useEffect(() => {
+    if (spellOn) refreshUserWords();
+  }, [refreshUserWords, spellOn]);
 
   /* A shadow copy per document, so several open documents all survive a crash. */
   useEffect(() => {
@@ -915,6 +976,18 @@ export default function App() {
       },
       stats: () => countStats(getEditor()),
       tabCount: () => tabsRef.current.length,
+      demoSpellPanel: () => {
+        setSpellOn(true);
+        setSpellReady(true);
+        setSpellCount(4);
+        setSpellWords([
+          { word: 'Youssef', count: 2 },
+          { word: 'Adel', count: 1 },
+          { word: 'C#', count: 1 },
+        ]);
+        setUserWords({ ar: ['يوسف'], en: ['Warqly'] });
+        setUserWordsPath('C:/Users/me/AppData/Local/Warqly/dict/userdict-en.txt');
+      },
       listHtml: () => {
         const pane = document.querySelector('.qalam-tab-pane:not([hidden])');
         const marker = pane && pane.querySelector('.docx-list-marker');
@@ -1237,6 +1310,12 @@ export default function App() {
     return () => clearTimeout(timer);
   }, []);
 
+  useEffect(() => {
+    if (!location.search.includes('autotest=spellpanel')) return undefined;
+    const timer = setTimeout(() => window.__qalamTest.demoSpellPanel(), 2500);
+    return () => clearTimeout(timer);
+  }, []);
+
   /* Browser-side run of the same self test the desktop shell calls. */
   useEffect(() => {
     if (!location.search.includes('selftest=1')) return undefined;
@@ -1325,6 +1404,50 @@ export default function App() {
           +
         </button>
       </div>
+
+      {spellOn && (
+        <div className="qalam-spell" dir="rtl">
+          <div className="qalam-spell-row">
+            <span className="qalam-spell-title">
+              {spellReady ? `${spellCount} كلمة محتاجة مراجعة` : 'بيجهّز القاموس…'}
+            </span>
+            {spellWords.slice(0, 12).map((entry) => (
+              <span key={entry.word} className="qalam-spell-chip">
+                <span className="qalam-spell-word">{entry.word}</span>
+                <button type="button" title="تجاهل في المستند ده" onClick={() => ignoreWord(entry.word)}>
+                  تجاهل
+                </button>
+                <button type="button" title="أضف للقاموس" onClick={() => addWord(entry.word)}>
+                  أضف
+                </button>
+              </span>
+            ))}
+            {!spellWords.length && spellReady ? <span className="qalam-spell-ok">مفيش كلمات مش معروفة</span> : null}
+          </div>
+          <details className="qalam-spell-dict">
+            <summary>
+              الكلمات اللي ضفتها ({userWords.ar.length + userWords.en.length})
+            </summary>
+            <div className="qalam-spell-dict-body">
+              {userWords.ar.length + userWords.en.length === 0 ? (
+                <span className="qalam-spell-ok">لسه مفيش كلمات مضافة.</span>
+              ) : (
+                ['ar', 'en'].map((language) =>
+                  userWords[language].map((word) => (
+                    <span key={`${language}-${word}`} className="qalam-spell-chip">
+                      <span className="qalam-spell-word">{word}</span>
+                      <button type="button" title="شيلها من القاموس" onClick={() => removeUserWord(language, word)}>
+                        ✕
+                      </button>
+                    </span>
+                  ))
+                )
+              )}
+              {userWordsPath ? <span className="qalam-spell-path">{userWordsPath}</span> : null}
+            </div>
+          </details>
+        </div>
+      )}
 
       {findOpen && <FindBar getEditor={getEditor} onClose={() => setFindOpen(false)} />}
 

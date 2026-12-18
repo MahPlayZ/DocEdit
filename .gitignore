@@ -33,3 +33,6 @@ test/fixtures/password.docx
 test/out/
 test/matrix.json
 test/fidelity.json
+
+# Words the person adds to their own dictionary at runtime
+web/public/dict/userdict-*.txt
