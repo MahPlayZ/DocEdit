@@ -18,11 +18,11 @@ public/index.html          Arabic page
 public/en/index.html       English page
 public/assets/site.css     the only stylesheet, shared by both pages
 public/assets/mark.svg     the paper-sheet logo mark
-public/assets/ar-report-3.webp   hero screenshot, Arabic report
+public/assets/ar-report-4.webp   hero screenshot, Arabic report
 public/assets/en-plan-3.webp     English screenshot, study plan
 ```
 
-Screenshot files carry a `-3` suffix because replacing an image under the same name is cached
+Screenshot files carry a numeric suffix because replacing an image under the same name is cached
 for a week by the CDN. Rename rather than overwrite when retaking one.
 
 ## Updating
