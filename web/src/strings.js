@@ -1,0 +1,238 @@
+/*
+ * Interface strings. Only the app's own words live here: the document's language and
+ * direction are the document's business and are never touched by the interface language.
+ */
+
+export const STRINGS = {
+  ar: {
+    'app.new': 'جديد',
+    'app.open': 'فتح',
+    'app.save': 'حفظ',
+    'app.saveAs': 'حفظ باسم',
+    'app.pdf': 'PDF',
+    'app.print': 'طباعة',
+    'app.find': 'بحث',
+    'app.templates': 'قوالب',
+    'app.spell': 'تدقيق',
+    'app.spellOn': 'تدقيق ✓',
+    'app.header': 'رأس',
+    'app.footer': 'تذييل',
+    'app.pageNumber': 'رقم صفحة',
+    'app.language': 'English',
+
+    'status.words': 'كلمة',
+    'status.chars': 'حرف',
+    'status.pages': 'صفحة',
+    'status.unsaved': '(مش متحفظ)',
+    'status.working': 'شغال…',
+    'status.opened': 'اتفتح',
+    'status.saved': 'اتحفظ',
+    'status.saveFailed': 'الحفظ فشل',
+    'status.newDoc': 'مستند جديد',
+    'status.openFailed': 'الملف ما اتفتحش',
+    'status.pdfWorking': 'بنجهّز الـPDF…',
+    'status.pdfDone': 'اتصدّر PDF',
+    'status.pdfFailed': 'فشل تصدير PDF',
+    'status.printOpened': 'اتفتحت نافذة الطباعة',
+    'status.printFailed': 'الطباعة ما اشتغلتش',
+    'status.mdDone': 'اتصدّر Markdown',
+    'status.htmlDone': 'اتصدّر HTML',
+    'status.template': 'اتفتح قالب',
+    'status.restored': 'اترجعت النسخ غير المحفوظة',
+    'status.shadowsCleared': 'اتشالت النسخ غير المحفوظة',
+    'status.spellReady': 'بيجهّز القاموس…',
+
+    'notice.savedRestore': 'رجّعت النسخ غير المحفوظة. احفظ كل مستند عشان تثبّته.',
+    'notice.alreadyOpen': 'مفتوح بالفعل، روحتله بدل ما أفتحه مرتين.',
+    'notice.saveFailed': 'الحفظ فشل',
+    'notice.pdfFailed': 'تصدير PDF فشل',
+    'notice.exportFailed': 'التصدير فشل',
+    'notice.templateFailed': 'القالب ما اتفتحش.',
+    'notice.commandUnavailable': 'الأمر مش متاح دلوقتي.',
+    'notice.openFailed': 'الملف ما اتفتحش',
+    'notice.openFailedCode': 'جرّب تفتحه في Word وتتأكد إنه سليم.',
+
+    'confirm.discardTitle': 'فيه تعديلات مش محفوظة',
+    'confirm.continue': 'أيوة، كمّل',
+    'confirm.cancel': 'إلغاء',
+    'confirm.closeTab': 'تقفله وتضيع التعديلات؟',
+
+    'recovery.one': 'فيه نسخة من «{name}» اتعدّلت وانت مش محفوظها، من {when}. تفتحها؟',
+    'recovery.many': 'فيه {count} مستندات اتعدّلوا وانت مش محفوظهم، آخرهم «{name}» من {when}. تفتحهم كلهم؟',
+    'recovery.open': 'افتح النسخة',
+    'recovery.openAll': 'افتح النسخ',
+    'recovery.delete': 'امسحها',
+
+    'find.placeholder': 'ابحث في المستند',
+    'find.replace': 'استبدل بـ',
+    'find.prev': 'السابق',
+    'find.next': 'التالي',
+    'find.replaceOne': 'استبدال',
+    'find.replaceAll': 'استبدال الكل',
+    'find.none': 'لا نتائج',
+    'find.replaced': 'تم استبدال {count}',
+    'find.failed': 'تعذّر الاستبدال',
+    'find.close': 'إغلاق',
+
+    'templates.title': 'قوالب جاهزة',
+    'templates.hint': 'اختر قالباً وابدأ الكتابة فوقه. كل قالب مستند حقيقي بمحتوى كامل.',
+    'templates.close': 'إغلاق',
+
+    'spell.count': '{count} كلمة محتاجة مراجعة',
+    'spell.preparing': 'بيجهّز القاموس…',
+    'spell.none': 'مفيش كلمات مش معروفة',
+    'spell.ignore': 'تجاهل',
+    'spell.ignoreTitle': 'تجاهل في المستند ده',
+    'spell.add': 'أضف',
+    'spell.addTitle': 'أضف للقاموس',
+    'spell.mine': 'الكلمات اللي ضفتها ({count})',
+    'spell.mineEmpty': 'لسه مفيش كلمات مضافة.',
+    'spell.removeTitle': 'شيلها من القاموس',
+
+    'tab.close': 'إغلاق المستند',
+    'tab.new': 'مستند جديد (Ctrl+N)',
+    'action.newTitle': 'مستند جديد (Ctrl+N)',
+    'action.openTitle': 'فتح (Ctrl+O)',
+    'action.saveTitle': 'حفظ (Ctrl+S)',
+    'action.saveAsTitle': 'حفظ باسم (Ctrl+Shift+S)',
+    'action.pdfTitle': 'تصدير PDF',
+    'action.mdTitle': 'تصدير Markdown',
+    'action.htmlTitle': 'تصدير HTML',
+    'action.printTitle': 'طباعة (Ctrl+P)',
+    'action.findTitle': 'بحث واستبدال (Ctrl+F)',
+    'action.templatesTitle': 'قوالب جاهزة',
+    'action.spellTitle': 'تدقيق إملائي (عربي وإنجليزي)',
+    'action.headerTitle': 'رأس الصفحة',
+    'action.footerTitle': 'تذييل الصفحة',
+    'action.pageNumberTitle': 'رقم الصفحة',
+    'action.languageTitle': 'Interface language',
+  },
+  en: {
+    'app.new': 'New',
+    'app.open': 'Open',
+    'app.save': 'Save',
+    'app.saveAs': 'Save as',
+    'app.pdf': 'PDF',
+    'app.print': 'Print',
+    'app.find': 'Find',
+    'app.templates': 'Templates',
+    'app.spell': 'Spelling',
+    'app.spellOn': 'Spelling ✓',
+    'app.header': 'Header',
+    'app.footer': 'Footer',
+    'app.pageNumber': 'Page no.',
+    'app.language': 'العربية',
+
+    'status.words': 'words',
+    'status.chars': 'chars',
+    'status.pages': 'pages',
+    'status.unsaved': '(unsaved)',
+    'status.working': 'Working…',
+    'status.opened': 'Opened',
+    'status.saved': 'Saved',
+    'status.saveFailed': 'Save failed',
+    'status.newDoc': 'New document',
+    'status.openFailed': 'That file did not open',
+    'status.pdfWorking': 'Preparing the PDF…',
+    'status.pdfDone': 'PDF exported',
+    'status.pdfFailed': 'PDF export failed',
+    'status.printOpened': 'Print window opened',
+    'status.printFailed': 'Printing did not start',
+    'status.mdDone': 'Markdown exported',
+    'status.htmlDone': 'HTML exported',
+    'status.template': 'Template opened',
+    'status.restored': 'Recovered the unsaved copies',
+    'status.shadowsCleared': 'Unsaved copies deleted',
+    'status.spellReady': 'Loading the dictionary…',
+
+    'notice.savedRestore': 'The unsaved copies are back. Save each document to keep it.',
+    'notice.alreadyOpen': 'is already open, so I switched to it instead of opening it twice.',
+    'notice.saveFailed': 'Save failed',
+    'notice.pdfFailed': 'PDF export failed',
+    'notice.exportFailed': 'Export failed',
+    'notice.templateFailed': 'That template did not open.',
+    'notice.commandUnavailable': 'That command is not available right now.',
+    'notice.openFailed': 'That file did not open',
+    'notice.openFailedCode': 'Try opening it in Word to check it is not damaged.',
+
+    'confirm.discardTitle': 'There are unsaved changes',
+    'confirm.continue': 'Yes, continue',
+    'confirm.cancel': 'Cancel',
+    'confirm.closeTab': 'Close it and lose the changes?',
+
+    'recovery.one': '“{name}” was edited and never saved, at {when}. Open that copy?',
+    'recovery.many': '{count} documents were edited and never saved, the newest being “{name}” at {when}. Open all of them?',
+    'recovery.open': 'Open the copy',
+    'recovery.openAll': 'Open the copies',
+    'recovery.delete': 'Delete them',
+
+    'find.placeholder': 'Find in the document',
+    'find.replace': 'Replace with',
+    'find.prev': 'Previous',
+    'find.next': 'Next',
+    'find.replaceOne': 'Replace',
+    'find.replaceAll': 'Replace all',
+    'find.none': 'No results',
+    'find.replaced': 'Replaced {count}',
+    'find.failed': 'Could not replace',
+    'find.close': 'Close',
+
+    'templates.title': 'Starter documents',
+    'templates.hint': 'Pick one and write over it. Every one is a real document with real content.',
+    'templates.close': 'Close',
+
+    'spell.count': '{count} words need a look',
+    'spell.preparing': 'Loading the dictionary…',
+    'spell.none': 'No unknown words',
+    'spell.ignore': 'Ignore',
+    'spell.ignoreTitle': 'Ignore in this document',
+    'spell.add': 'Add',
+    'spell.addTitle': 'Add to the dictionary',
+    'spell.mine': 'Words you added ({count})',
+    'spell.mineEmpty': 'Nothing added yet.',
+    'spell.removeTitle': 'Remove from the dictionary',
+
+    'tab.close': 'Close document',
+    'tab.new': 'New document (Ctrl+N)',
+    'action.newTitle': 'New document (Ctrl+N)',
+    'action.openTitle': 'Open (Ctrl+O)',
+    'action.saveTitle': 'Save (Ctrl+S)',
+    'action.saveAsTitle': 'Save as (Ctrl+Shift+S)',
+    'action.pdfTitle': 'Export PDF',
+    'action.mdTitle': 'Export Markdown',
+    'action.htmlTitle': 'Export HTML',
+    'action.printTitle': 'Print (Ctrl+P)',
+    'action.findTitle': 'Find and replace (Ctrl+F)',
+    'action.templatesTitle': 'Starter documents',
+    'action.spellTitle': 'Spelling (Arabic and English)',
+    'action.headerTitle': 'Page header',
+    'action.footerTitle': 'Page footer',
+    'action.pageNumberTitle': 'Page number',
+    'action.languageTitle': 'لغة الواجهة',
+  },
+};
+
+export function makeT(language) {
+  const table = STRINGS[language] || STRINGS.ar;
+  const fallback = STRINGS.ar;
+  return (key, params) => {
+    let text = table[key] ?? fallback[key] ?? key;
+    if (params) {
+      for (const [name, value] of Object.entries(params)) {
+        text = text.replaceAll(`{${name}}`, String(value));
+      }
+    }
+    return text;
+  };
+}
+
+export function defaultLanguage() {
+  try {
+    const saved = localStorage.getItem('warqly.language');
+    if (saved === 'ar' || saved === 'en') return saved;
+  } catch (err) {
+    /* no storage: fall back to the machine */
+  }
+  const machine = (typeof navigator !== 'undefined' && (navigator.language || 'ar')).toLowerCase();
+  return machine.startsWith('ar') ? 'ar' : 'en';
+}

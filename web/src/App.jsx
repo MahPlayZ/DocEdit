@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DocxEditor, useFonts } from '@docx-editor.dev/react';
 import { commandForSlot, acceptedTextRanges } from '@docx-editor.dev/core/editor';
 import { checkParagraphs, available as spellAvailable, userDictionary } from './spell.js';
 import { packagedFonts } from '@docx-editor.dev/fonts';
 import '@docx-editor.dev/core/styles/editor.css';
 import { ar } from '@docx-editor.dev/i18n/ar';
+import { en } from '@docx-editor.dev/i18n/en';
+import { makeT, defaultLanguage } from './strings.js';
 import { BLANK_DOCX_B64 } from './blankDocx.js';
 import { host as api } from './host.js';
 import { preflight } from './preflight.js';
@@ -33,8 +35,9 @@ function blankTab(name) {
     id: `tab-${tabSeq}`,
     bytes: b64ToBytes(BLANK_DOCX_B64),
     path: null,
-    name: name || 'مستند جديد.docx',
+    name: name || 'Untitled.docx',
     dirty: false,
+    blank: true,
   };
 }
 
@@ -118,7 +121,7 @@ function cleanupPrint() {
   if (style) style.remove();
 }
 
-function FindBar({ getEditor, onClose }) {
+function FindBar({ getEditor, onClose, t, dir }) {
   const [query, setQuery] = useState('');
   const [replacement, setReplacement] = useState('');
   const [count, setCount] = useState(0);
@@ -156,7 +159,7 @@ function FindBar({ getEditor, onClose }) {
           /* ignore */
         }
       } else {
-        setNote('لا نتائج');
+        setNote(t('find.none'));
       }
     },
     [getEditor]
@@ -183,7 +186,7 @@ function FindBar({ getEditor, onClose }) {
     try {
       await editor.exec({ type: 'replaceMatch', match: found[at], text: replacement });
     } catch (err) {
-      setNote('تعذّر الاستبدال');
+      setNote(t('find.failed'));
     }
     search(query);
   };
@@ -201,12 +204,12 @@ function FindBar({ getEditor, onClose }) {
         /* skip */
       }
     }
-    setNote(`تم استبدال ${done}`);
+    setNote(t('find.replaced', { count: done }));
     search(query);
   };
 
   return (
-    <div className="qalam-find" dir="rtl">
+    <div className="qalam-find" dir={dir}>
       <input
         ref={inputRef}
         value={query}
@@ -242,7 +245,7 @@ function FindBar({ getEditor, onClose }) {
       <button type="button" onClick={replaceAll}>
         استبدال الكل
       </button>
-      <button type="button" className="qalam-find-close" onClick={onClose} title="إغلاق">
+      <button type="button" className="qalam-find-close" onClick={onClose} title={t('find.close')}>
         ✕
       </button>
     </div>
@@ -263,6 +266,9 @@ export default function App() {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [spellOn, setSpellOn] = useState(false);
   const [spellReady, setSpellReady] = useState(false);
+  const [lang, setLang] = useState(defaultLanguage);
+  const t = useMemo(() => makeT(lang), [lang]);
+  const dir = lang === 'ar' ? 'rtl' : 'ltr';
   const [spellCount, setSpellCount] = useState(0);
   const [spellWords, setSpellWords] = useState([]);
   const [userWords, setUserWords] = useState({ ar: [], en: [] });
@@ -333,7 +339,7 @@ export default function App() {
   const rejectOpen = useCallback(
     (reason) => {
       setNotice({ kind: 'error', text: reason });
-      setStatus('الملف ما اتفتحش');
+      setStatus(t('status.openFailed'));
     },
     [setNotice]
   );
@@ -354,7 +360,7 @@ export default function App() {
           const code = failure.code || failure;
           setNotice({
             kind: 'error',
-            text: `الملف "${name}" ما اتفتحش (${code}). جرّب تفتحه في Word وتتأكد إنه سليم.`,
+            text: `${t('notice.openFailed')}: ${name} (${code}). ${t('notice.openFailedCode')}`,
           });
         }
       }, 3000);
@@ -378,7 +384,7 @@ export default function App() {
         if (existing) {
           setActiveId(existing.id);
           activeIdRef.current = existing.id;
-          setNotice({ kind: 'info', text: `«${existing.name}» مفتوح بالفعل، روحتله بدل ما أفتحه مرتين.` });
+          setNotice({ kind: 'info', text: `«${existing.name}» ${t('notice.alreadyOpen')}` });
           return existing;
         }
       }
@@ -387,13 +393,12 @@ export default function App() {
         id: `tab-${tabSeq}`,
         bytes: prepareDocument(doc.bytes),
         path: doc.path || null,
-        name: doc.name || 'مستند.docx',
+        name: doc.name || `${t('status.newDoc')}.docx`,
         dirty: false,
       };
       setTabs((list) => {
         const onlyTab = list.length === 1 ? list[0] : null;
-        const isPristineBlank =
-          onlyTab && !onlyTab.dirty && !onlyTab.path && onlyTab.name === 'مستند جديد.docx';
+        const isPristineBlank = onlyTab && !onlyTab.dirty && !onlyTab.path && onlyTab.blank;
         return isPristineBlank ? [tab] : [...list, tab];
       });
       setActiveId(tab.id);
@@ -414,7 +419,7 @@ export default function App() {
     }
     setBusy(true);
     addTabWithDocument({ bytes, path: res.path, name: res.name });
-    setStatus(`اتفتح ${res.name || ''}`);
+    setStatus(`${t('status.opened')} ${res.name || ''}`);
     watchOpenResult(res.name || '');
     setTimeout(() => {
       setBusy(false);
@@ -423,11 +428,11 @@ export default function App() {
   }, [addTabWithDocument, refreshStats, rejectOpen, watchOpenResult]);
 
   const newFile = useCallback(() => {
-    const tab = blankTab();
+    const tab = blankTab(`${t('app.new')}.docx`);
     setTabs((list) => [...list, tab]);
     setActiveId(tab.id);
     activeIdRef.current = tab.id;
-    setStatus('مستند جديد');
+    setStatus(t('status.newDoc'));
     setTimeout(refreshStats, 500);
   }, [refreshStats]);
 
@@ -436,13 +441,13 @@ export default function App() {
       const tab = tabsRef.current.find((t) => t.id === id);
       if (!tab) return;
       if (tab.dirty) {
-        const ok = await confirmInApp(`«${tab.name}» فيه تعديلات مش محفوظة. تقفله وتضيع التعديلات؟`);
+        const ok = await confirmInApp(`«${tab.name}» — ${t('confirm.closeTab')}`);
         if (!ok) return;
       }
       setTabs((list) => {
         const next = list.filter((t) => t.id !== id);
         if (!next.length) {
-          const fresh = blankTab();
+          const fresh = blankTab(`${t('app.new')}.docx`);
           setActiveId(fresh.id);
           activeIdRef.current = fresh.id;
           return [fresh];
@@ -480,7 +485,7 @@ export default function App() {
         editor.exec(command);
         return true;
       } catch (err) {
-        setNotice({ kind: 'error', text: 'الأمر مش متاح دلوقتي.' });
+        setNotice({ kind: 'error', text: t('notice.commandUnavailable') });
         return false;
       }
     },
@@ -495,10 +500,10 @@ export default function App() {
         const bytes = new Uint8Array(await res.arrayBuffer());
         addTabWithDocument({ bytes, path: null, name: label });
         setTemplatesOpen(false);
-        setStatus(`اتفتح قالب ${label}`);
+        setStatus(`${t('status.template')}: ${label}`);
         setTimeout(refreshStats, 900);
       } catch (err) {
-        setNotice({ kind: 'error', text: 'القالب ما اتفتحش.' });
+        setNotice({ kind: 'error', text: t('notice.templateFailed') });
       }
     },
     [addTabWithDocument, refreshStats, setNotice]
@@ -518,12 +523,12 @@ export default function App() {
         const res = await api.save({
           path: target,
           bytes,
-          suggestedName: tab.name || 'مستند.docx',
+          suggestedName: tab.name || `${t('status.newDoc')}.docx`,
         });
         if (!res || res.canceled) {
           if (res && res.error) {
-            setNotice({ kind: 'error', text: 'الحفظ فشل: ' + res.error });
-            setStatus('الحفظ فشل');
+            setNotice({ kind: 'error', text: `${t('notice.saveFailed')}: ${res.error}` });
+            setStatus(t('status.saveFailed'));
           }
           if (api.reportSaveResult) api.reportSaveResult(false);
           return false;
@@ -533,12 +538,12 @@ export default function App() {
           patchTab(tab.id, { dirty: false });
         }
         clearShadow(shadowKey(tab));
-        setStatus('اتحفظ');
+        setStatus(t('status.saved'));
         if (api.reportSaveResult) api.reportSaveResult(true);
         return true;
       } catch (err) {
-        setNotice({ kind: 'error', text: 'الحفظ فشل: ' + (err && err.message ? err.message : 'خطأ غير معروف') });
-        setStatus('الحفظ فشل');
+        setNotice({ kind: 'error', text: `${t('notice.saveFailed')}: ${err && err.message ? err.message : ''}` });
+        setStatus(t('status.saveFailed'));
         if (api.reportSaveResult) api.reportSaveResult(false);
         return false;
       } finally {
@@ -553,7 +558,7 @@ export default function App() {
     const tab = tabsRef.current.find((t) => t.id === activeIdRef.current);
     if (!editor || !tab) return;
     setBusy(true);
-    setStatus('بنجهّز الـPDF…');
+    setStatus(t('status.pdfWorking'));
     try {
       const size = preparePrint(editor);
       await new Promise((r) => setTimeout(r, 350));
@@ -563,14 +568,14 @@ export default function App() {
         pageWidthInches: size ? size.pageW / 96 : undefined,
         pageHeightInches: size ? size.pageH / 96 : undefined,
       });
-      if (res && !res.canceled) setStatus('اتصدّر PDF');
+      if (res && !res.canceled) setStatus(t('status.pdfDone'));
       else if (res && res.error) {
         setNotice({ kind: 'error', text: 'تصدير PDF فشل: ' + res.error });
-        setStatus('فشل تصدير PDF');
+        setStatus(t('status.pdfFailed'));
       }
     } catch (err) {
-      setNotice({ kind: 'error', text: 'تصدير PDF فشل.' });
-      setStatus('فشل تصدير PDF');
+      setNotice({ kind: 'error', text: t('notice.pdfFailed') });
+      setStatus(t('status.pdfFailed'));
     } finally {
       cleanupPrint();
       setBusy(false);
@@ -597,7 +602,7 @@ export default function App() {
           window.addEventListener('afterprint', done);
           setTimeout(done, 120000);
           const res = await api.print();
-          setStatus(res && res.ok === false ? 'الطباعة ما اشتغلتش' : 'اتفتحت نافذة الطباعة');
+          setStatus(res && res.ok === false ? t('status.printFailed') : t('status.printOpened'));
           return;
         }
         const buf = await editor.save();
@@ -609,10 +614,10 @@ export default function App() {
           suggestedName: `${base}.${isMd ? 'md' : 'html'}`,
           kind,
         });
-        if (res && !res.canceled) setStatus(isMd ? 'اتصدّر Markdown' : 'اتصدّر HTML');
+        if (res && !res.canceled) setStatus(isMd ? t('status.mdDone') : t('status.htmlDone'));
         else if (res && res.error) setNotice({ kind: 'error', text: 'التصدير فشل: ' + res.error });
       } catch (err) {
-        setNotice({ kind: 'error', text: 'التصدير فشل.' });
+        setNotice({ kind: 'error', text: t('notice.exportFailed') });
       } finally {
         setBusy(false);
       }
@@ -792,8 +797,8 @@ export default function App() {
       clearShadow(shadow.key);
     }
     setRecovery(null);
-    setStatus('اترجعت النسخ غير المحفوظة');
-    setNotice({ kind: 'info', text: 'رجّعت النسخ غير المحفوظة. احفظ كل مستند عشان تثبّته.' });
+    setStatus(t('status.restored'));
+    setNotice({ kind: 'info', text: t('notice.savedRestore') });
     setTimeout(refreshStats, 1200);
   }, [addTabWithDocument, markDirty, recovery, refreshStats, setNotice]);
 
@@ -801,7 +806,7 @@ export default function App() {
     const shadows = recovery || [];
     for (const shadow of shadows) clearShadow(shadow.key);
     setRecovery(null);
-    setStatus('اتشالت النسخ غير المحفوظة');
+    setStatus(t('status.shadowsCleared'));
   }, [recovery]);
 
   /*
@@ -899,7 +904,7 @@ export default function App() {
           return;
         }
         addTabWithDocument({ bytes, path: res.path, name: res.name });
-        setStatus(`اتفتح ${res.name || ''}`);
+        setStatus(`${t('status.opened')} ${res.name || ''}`);
         watchOpenResult(res.name || '');
         setTimeout(refreshStats, 1200);
       } catch (err) {
@@ -976,6 +981,8 @@ export default function App() {
       },
       stats: () => countStats(getEditor()),
       tabCount: () => tabsRef.current.length,
+      setUiLanguage: (value) => setLang(value === 'en' ? 'en' : 'ar'),
+      uiLanguage: () => lang,
       demoSpellPanel: () => {
         setSpellOn(true);
         setSpellReady(true);
@@ -1311,6 +1318,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const match = location.search.match(/autotest=uilang-(ar|en)/);
+    if (!match) return undefined;
+    const timer = setTimeout(() => window.__qalamTest.setUiLanguage(match[1]), 2000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
     if (!location.search.includes('autotest=spellpanel')) return undefined;
     const timer = setTimeout(() => window.__qalamTest.demoSpellPanel(), 2500);
     return () => clearTimeout(timer);
@@ -1365,7 +1379,23 @@ export default function App() {
     };
   }, [getEditor]);
 
-  const title = (activeTab?.name || 'مستند.docx').replace(/\.docx$/i, '');
+  const title = (activeTab?.name || `${t('status.newDoc')}.docx`).replace(/\.docx$/i, '');
+
+  /* A blank document is named in the interface language, including after a switch. */
+  useEffect(() => {
+    setTabs((list) =>
+      list.map((tab) => (tab.blank && !tab.path ? { ...tab, name: `${t('app.new')}.docx` } : tab))
+    );
+  }, [lang, t]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('warqly.language', lang);
+    } catch (err) {
+      /* the switch still works for this run */
+    }
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   useEffect(() => {
     document.title = 'Warqly';
@@ -1374,7 +1404,7 @@ export default function App() {
 
   return (
     <div className="qalam-app">
-      <div className="qalam-tabbar" dir="rtl">
+      <div className="qalam-tabbar" dir={dir}>
         {tabs.map((tab) => (
           <div
             key={tab.id}
@@ -1400,25 +1430,25 @@ export default function App() {
             </button>
           </div>
         ))}
-        <button type="button" className="qalam-tab-new" onClick={newFile} title="مستند جديد (Ctrl+N)">
+        <button type="button" className="qalam-tab-new" onClick={newFile} title={t('action.newTitle')}>
           +
         </button>
       </div>
 
       {spellOn && (
-        <div className="qalam-spell" dir="rtl">
+        <div className="qalam-spell" dir={dir}>
           <div className="qalam-spell-row">
             <span className="qalam-spell-title">
-              {spellReady ? `${spellCount} كلمة محتاجة مراجعة` : 'بيجهّز القاموس…'}
+              {spellReady ? t('spell.count', { count: spellCount }) : t('spell.preparing')}
             </span>
             {spellWords.slice(0, 12).map((entry) => (
               <span key={entry.word} className="qalam-spell-chip">
                 <span className="qalam-spell-word">{entry.word}</span>
-                <button type="button" title="تجاهل في المستند ده" onClick={() => ignoreWord(entry.word)}>
-                  تجاهل
+                <button type="button" title={t('spell.ignoreTitle')} onClick={() => ignoreWord(entry.word)}>
+                  {t('spell.ignore')}
                 </button>
-                <button type="button" title="أضف للقاموس" onClick={() => addWord(entry.word)}>
-                  أضف
+                <button type="button" title={t('spell.addTitle')} onClick={() => addWord(entry.word)}>
+                  {t('spell.add')}
                 </button>
               </span>
             ))}
@@ -1426,7 +1456,7 @@ export default function App() {
           </div>
           <details className="qalam-spell-dict">
             <summary>
-              الكلمات اللي ضفتها ({userWords.ar.length + userWords.en.length})
+              {t('spell.mine', { count: userWords.ar.length + userWords.en.length })}
             </summary>
             <div className="qalam-spell-dict-body">
               {userWords.ar.length + userWords.en.length === 0 ? (
@@ -1436,7 +1466,7 @@ export default function App() {
                   userWords[language].map((word) => (
                     <span key={`${language}-${word}`} className="qalam-spell-chip">
                       <span className="qalam-spell-word">{word}</span>
-                      <button type="button" title="شيلها من القاموس" onClick={() => removeUserWord(language, word)}>
+                      <button type="button" title={t('spell.removeTitle')} onClick={() => removeUserWord(language, word)}>
                         ✕
                       </button>
                     </span>
@@ -1449,7 +1479,7 @@ export default function App() {
         </div>
       )}
 
-      {findOpen && <FindBar getEditor={getEditor} onClose={() => setFindOpen(false)} />}
+      {findOpen && <FindBar getEditor={getEditor} onClose={() => setFindOpen(false)} t={t} dir={dir} />}
 
       <div className="qalam-editor-host">
         {tabs.map((tab) => (
@@ -1462,8 +1492,8 @@ export default function App() {
               document={tab.bytes}
               fonts={fonts}
               mode="edit"
-              i18n={ar}
-              title={(tab.name || 'مستند.docx').replace(/\.docx$/i, '')}
+              i18n={lang === 'ar' ? ar : en}
+              title={(tab.name || `${t('status.newDoc')}.docx`).replace(/\.docx$/i, '')}
               onTitleChange={() => {}}
               onSave={() => saveFile(false)}
               onOpen={openFile}
@@ -1484,55 +1514,62 @@ export default function App() {
                 if (tab.id === activeIdRef.current) scheduleStats();
               }}
               renderTitleBarLeft={() => (
-                <div className="qalam-actions" dir="rtl">
-                  <button type="button" onClick={newFile} title="مستند جديد (Ctrl+N)">
-                    جديد
+                <div className="qalam-actions" dir={dir}>
+                  <button type="button" onClick={newFile} title={t('action.newTitle')}>
+                    {t('app.new')}
                   </button>
-                  <button type="button" onClick={openFile} title="فتح (Ctrl+O)">
-                    فتح
+                  <button type="button" onClick={openFile} title={t('action.openTitle')}>
+                    {t('app.open')}
                   </button>
-                  <button type="button" onClick={() => saveFile(false)} title="حفظ (Ctrl+S)">
-                    حفظ
+                  <button type="button" onClick={() => saveFile(false)} title={t('action.saveTitle')}>
+                    {t('app.save')}
                   </button>
-                  <button type="button" onClick={() => saveFile(true)} title="حفظ باسم (Ctrl+Shift+S)">
-                    حفظ باسم
+                  <button type="button" onClick={() => saveFile(true)} title={t('action.saveAsTitle')}>
+                    {t('app.saveAs')}
                   </button>
-                  <button type="button" onClick={exportPdf} title="تصدير PDF">
+                  <button type="button" onClick={exportPdf} title={t('action.pdfTitle')}>
                     PDF
                   </button>
-                  <button type="button" onClick={() => exportAs('md')} title="تصدير Markdown">
+                  <button type="button" onClick={() => exportAs('md')} title={t('action.mdTitle')}>
                     MD
                   </button>
-                  <button type="button" onClick={() => exportAs('html')} title="تصدير HTML">
+                  <button type="button" onClick={() => exportAs('html')} title={t('action.htmlTitle')}>
                     HTML
                   </button>
-                  <button type="button" onClick={() => exportAs('print')} title="طباعة (Ctrl+P)">
-                    طباعة
+                  <button type="button" onClick={() => exportAs('print')} title={t('action.printTitle')}>
+                    {t('app.print')}
                   </button>
-                  <button type="button" onClick={() => setFindOpen((v) => !v)} title="بحث واستبدال (Ctrl+F)">
-                    بحث
+                  <button type="button" onClick={() => setFindOpen((v) => !v)} title={t('action.findTitle')}>
+                    {t('app.find')}
                   </button>
-                  <button type="button" onClick={() => setTemplatesOpen(true)} title="قوالب جاهزة">
-                    قوالب
+                  <button type="button" onClick={() => setTemplatesOpen(true)} title={t('action.templatesTitle')}>
+                    {t('app.templates')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setSpellOn((v) => !v)}
-                    title="تدقيق إملائي (عربي وإنجليزي)"
+                    title={t('action.spellTitle')}
                     data-active={spellOn || undefined}
                   >
-                    {spellOn ? 'تدقيق ✓' : 'تدقيق'}
+                    {spellOn ? t('app.spellOn') : t('app.spell')}
                   </button>
-                  <button type="button" onClick={() => runSlot('insert.header')} title="رأس الصفحة">
-                    رأس
+                  <button type="button" onClick={() => runSlot('insert.header')} title={t('action.headerTitle')}>
+                    {t('app.header')}
                   </button>
-                  <button type="button" onClick={() => runSlot('insert.footer')} title="تذييل الصفحة">
-                    تذييل
+                  <button type="button" onClick={() => runSlot('insert.footer')} title={t('action.footerTitle')}>
+                    {t('app.footer')}
                   </button>
-                  <button type="button" onClick={() => runSlot('insert.pageNumber')} title="رقم الصفحة">
-                    رقم صفحة
+                  <button type="button" onClick={() => runSlot('insert.pageNumber')} title={t('action.pageNumberTitle')}>
+                    {t('app.pageNumber')}
                   </button>
-
+                  <button
+                    type="button"
+                    onClick={() => setLang((v) => (v === 'ar' ? 'en' : 'ar'))}
+                    title={t('action.languageTitle')}
+                    data-lang-switch=""
+                  >
+                    {t('app.language')}
+                  </button>
                 </div>
               )}
             />
@@ -1541,7 +1578,7 @@ export default function App() {
       </div>
 
       {notice && (
-        <div className={`qalam-notice qalam-notice--${notice.kind}`} dir="rtl" role="status">
+        <div className={`qalam-notice qalam-notice--${notice.kind}`} dir={dir} role="status">
           <span>{notice.text}</span>
           <button type="button" onClick={() => setNotice(null)} aria-label="إغلاق">
             ✕
@@ -1552,8 +1589,8 @@ export default function App() {
       {templatesOpen && (
         <div className="qalam-modal-backdrop">
           <div className="qalam-modal qalam-templates" dir="rtl">
-            <h3>قوالب جاهزة</h3>
-            <p className="qalam-templates-hint">اختر قالباً وابدأ الكتابة فوقه. كل قالب مستند حقيقي بمحتوى كامل.</p>
+            <h3>{t('templates.title')}</h3>
+            <p className="qalam-templates-hint">{t('templates.hint')}</p>
             <div className="qalam-template-grid">
               {[
                 ['cv-ar.docx', 'سيرة ذاتية (عربي)'],
@@ -1584,19 +1621,19 @@ export default function App() {
           <div className="qalam-modal" dir="rtl">
             <p>
               {recovery.length === 1
-                ? `فيه نسخة من «${recovery[0].name || 'مستند'}» اتعدّلت وانت مش محفوظها، من ${new Date(
+                ? `فيه نسخة من «${recovery[0].name || t('status.newDoc')}» اتعدّلت وانت مش محفوظها، من ${new Date(
                     recovery[0].savedAt
                   ).toLocaleString('ar-EG')}. تفتحها؟`
                 : `فيه ${recovery.length} مستندات اتعدّلوا وانت مش محفوظهم، آخرهم «${
-                    recovery[0].name || 'مستند'
+                    recovery[0].name || t('status.newDoc')
                   }» من ${new Date(recovery[0].savedAt).toLocaleString('ar-EG')}. تفتحهم كلهم؟`}
             </p>
             <div className="qalam-modal-actions">
               <button type="button" className="qalam-primary" onClick={restoreShadow}>
-                {recovery.length === 1 ? 'افتح النسخة' : 'افتح النسخ'}
+                {recovery.length === 1 ? t('recovery.open') : t('recovery.openAll')}
               </button>
               <button type="button" onClick={discardShadow}>
-                امسحها
+                {t('recovery.delete')}
               </button>
             </div>
           </div>
@@ -1616,7 +1653,7 @@ export default function App() {
                   setAsk(null);
                 }}
               >
-                أيوة، كمّل
+                {t('confirm.continue')}
               </button>
               <button
                 type="button"
@@ -1625,7 +1662,7 @@ export default function App() {
                   setAsk(null);
                 }}
               >
-                إلغاء
+                {t('confirm.cancel')}
               </button>
             </div>
           </div>
@@ -1636,11 +1673,11 @@ export default function App() {
         <span className="qalam-status-file">
           {activeTab?.dirty ? '● ' : ''}
           {activeTab?.name}
-          {activeTab?.path ? '' : ' (مش متحفظ)'}
+          {activeTab?.path ? '' : ` ${t('status.unsaved')}`}
         </span>
-        <span className="qalam-status-mid">{busy ? 'شغال…' : status}</span>
+        <span className="qalam-status-mid">{busy ? t('status.working') : status}</span>
         <span className="qalam-status-stats">
-          {spellOn ? `${spellReady ? 'تدقيق' : 'بيجهّز التدقيق'} · ${spellCount} كلمة مش معروفة · ` : ''}
+          {spellOn ? `${t('app.spell')} · ${spellCount} ${t('spell.count', { count: spellCount })} · ` : ''}
           {stats.words} كلمة · {stats.chars} حرف · {stats.pages || 1} صفحة
         </span>
       </div>
