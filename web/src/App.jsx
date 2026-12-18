@@ -1057,6 +1057,18 @@ export default function App() {
       },
       stats: () => countStats(getEditor()),
       tabCount: () => tabsRef.current.length,
+      paragraphShape: () => {
+        const editor = getEditor();
+        if (!editor || !editor.getParagraphs) return { error: 'no editor' };
+        const list = editor.getParagraphs();
+        const sample = list.slice(0, 6).map((par) => ({
+          keys: Object.keys(par).slice(0, 25),
+          text: String(par.acceptedText ?? par.text ?? '').slice(0, 24),
+          styleId: par.styleId ?? par.style ?? null,
+          blockId: par.blockId ?? null,
+        }));
+        return { count: list.length, sample };
+      },
       setUiLanguage: (value) => setLang(value === 'en' ? 'en' : 'ar'),
       uiLanguage: () => lang,
       demoSpellPanel: () => {
@@ -1394,6 +1406,14 @@ export default function App() {
         out.error = String(err);
       }
       document.body.dataset.regress = JSON.stringify(out);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!location.search.includes('autotest=parshape')) return undefined;
+    const timer = setTimeout(() => {
+      document.body.dataset.parshape = JSON.stringify(window.__qalamTest.paragraphShape());
     }, 3000);
     return () => clearTimeout(timer);
   }, []);
