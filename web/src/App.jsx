@@ -277,6 +277,8 @@ export default function App() {
   const [lang, setLang] = useState(defaultLanguage);
   const t = useMemo(() => makeT(lang), [lang]);
   const dir = lang === 'ar' ? 'rtl' : 'ltr';
+  /* Which build of this page the desktop shell unpacked, shown so a stale copy is visible. */
+  const buildStamp = new URLSearchParams(location.search).get('build') || '';
   const [spellCount, setSpellCount] = useState(0);
   const [spellWords, setSpellWords] = useState([]);
   const [userWords, setUserWords] = useState({ ar: [], en: [] });
@@ -1927,6 +1929,7 @@ export default function App() {
         <span className="qalam-status-stats">
           {spellOn ? `${t('spell.count', { count: spellCount })} · ` : ''}
           {stats.words} كلمة · {stats.chars} حرف · {stats.pages || 1} صفحة
+          {buildStamp ? ` · ${buildStamp}` : ''}
         </span>
       </div>
     </div>

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
@@ -133,7 +134,7 @@ public class MainWindow : Window
                 }
             };
 
-            core.Navigate($"https://{VirtualHost}/index.html");
+            core.Navigate($"https://{VirtualHost}/index.html?build={EditorStamp(webRoot)}");
         }
         catch (Exception ex)
         {
@@ -151,13 +152,26 @@ public class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// The editor files this exe carries, unpacked once per distinct bundle.
+    ///
+    /// The folder is named after the CONTENT of the bundle, never the assembly version. A build
+    /// that only bumped a version would otherwise keep serving the files unpacked by whichever
+    /// build ran first on this machine: the window would open, the shell would be new, and every
+    /// change to the page inside it would be missing.
+    /// </summary>
     private static string EnsureEditorFiles()
     {
-        var version = typeof(MainWindow).Assembly.GetName().Version?.ToString() ?? "1.0.0.0";
+        using var resource = typeof(MainWindow).Assembly.GetManifestResourceStream("Warqly.web.zip")
+            ?? throw new InvalidOperationException("the built editor files are missing from this exe");
+        using var buffer = new MemoryStream();
+        resource.CopyTo(buffer);
+        var bundle = buffer.ToArray();
+        var stamp = Convert.ToHexString(SHA256.HashData(bundle)).Substring(0, 12).ToLowerInvariant();
+
         var root = AppLog.StateFolder();
-        var target = Path.Combine(root, "editor-" + version);
-        var index = Path.Combine(target, "index.html");
-        if (File.Exists(index))
+        var target = Path.Combine(root, "editor-" + stamp);
+        if (File.Exists(Path.Combine(target, "index.html")))
         {
             return target;
         }
@@ -168,10 +182,10 @@ public class MainWindow : Window
             Directory.Delete(staging, true);
         }
 
-        using var resource = typeof(MainWindow).Assembly.GetManifestResourceStream("Warqly.web.zip")
-            ?? throw new InvalidOperationException("the built editor files are missing from this exe");
-        using var archive = new ZipArchive(resource, ZipArchiveMode.Read);
-        archive.ExtractToDirectory(staging);
+        using (var archive = new ZipArchive(new MemoryStream(bundle), ZipArchiveMode.Read))
+        {
+            archive.ExtractToDirectory(staging);
+        }
 
         if (Directory.Exists(target))
         {
@@ -179,7 +193,42 @@ public class MainWindow : Window
         }
 
         Directory.Move(staging, target);
+        DropOldEditorFolders(root, target);
         return target;
+    }
+
+    /// <summary>The bundle stamp of the files the page was unpacked from, for the status bar.</summary>
+    private static string EditorStamp(string editorRoot)
+    {
+        var name = Path.GetFileName(editorRoot);
+        return name.StartsWith("editor-", StringComparison.Ordinal) ? name.Substring("editor-".Length) : name;
+    }
+
+    /// <summary>Removes folders left by earlier builds. Best effort: a locked folder stays.</summary>
+    private static void DropOldEditorFolders(string root, string keep)
+    {
+        try
+        {
+            foreach (var folder in Directory.GetDirectories(root, "editor-*"))
+            {
+                if (string.Equals(Path.GetFullPath(folder), Path.GetFullPath(keep), StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                try
+                {
+                    Directory.Delete(folder, true);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Write("could not remove the old editor files at " + folder, ex);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("could not list the editor folders", ex);
+        }
     }
 
     private void ShowMissingRuntimeDialog()
