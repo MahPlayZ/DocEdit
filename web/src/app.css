@@ -355,3 +355,8 @@ body,
   border-color: #2f6feb;
   background: #f5f8ff;
 }
+
+.qalam-actions button[data-active='true'] {
+  background: #e4ecff;
+  border-color: #b9cdf5;
+}

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DocxEditor, useFonts } from '@docx-editor.dev/react';
-import { commandForSlot } from '@docx-editor.dev/core/editor';
+import { commandForSlot, acceptedTextRanges } from '@docx-editor.dev/core/editor';
+import { misspelled, warmUp } from './spell.js';
 import { packagedFonts } from '@docx-editor.dev/fonts';
 import '@docx-editor.dev/core/styles/editor.css';
 import { ar } from '@docx-editor.dev/i18n/ar';
@@ -254,6 +255,9 @@ export default function App() {
   const [notice, setNoticeState] = useState(null);
   const [recovery, setRecovery] = useState(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [spellOn, setSpellOn] = useState(false);
+  const [spellReady, setSpellReady] = useState(false);
+  const [spellCount, setSpellCount] = useState(0);
 
   const setNotice = useCallback((value) => {
     setNoticeState(value);
@@ -572,6 +576,59 @@ export default function App() {
     [getEditor, setNotice]
   );
 
+  /* Spell checking: underline what neither dictionary accepts. */
+  const runSpelling = useCallback(async () => {
+    const editor = getEditor();
+    if (!editor || !spellOn) return;
+    let total = 0;
+    try {
+      const paragraphs = editor.getParagraphs ? editor.getParagraphs() : [];
+      const ranges = [];
+      for (const paragraph of paragraphs) {
+        const text = paragraph.acceptedText ?? paragraph.text ?? '';
+        if (!text || text.length < 2) continue;
+        const bad = await misspelled(text);
+        total += bad.length;
+        for (const token of bad) {
+          try {
+            for (const range of acceptedTextRanges(paragraph, token.start, token.end)) {
+              ranges.push({ ...range, kind: 'spelling' });
+            }
+          } catch (err) {
+            /* a range that cannot be placed is skipped */
+          }
+        }
+      }
+      editor.setHighlights('spelling', ranges);
+      setSpellCount(total);
+      document.body.dataset.spelling = String(total);
+    } catch (err) {
+      setSpellCount(0);
+    }
+  }, [getEditor, spellOn]);
+
+  useEffect(() => {
+    if (!spellOn) {
+      const editor = getEditor();
+      if (editor && editor.setHighlights) editor.setHighlights('spelling', []);
+      setSpellCount(0);
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      const ready = await warmUp(['en']);
+      if (!cancelled) setSpellReady(Boolean(ready.en));
+      if (!cancelled) await runSpelling();
+    })();
+    const timer = setInterval(() => {
+      if (!cancelled) runSpelling();
+    }, 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [getEditor, runSpelling, spellOn]);
+
   /* Shadow copy every 30 s for every tab with unsaved edits. */
   useEffect(() => {
     const timer = setInterval(async () => {
@@ -799,6 +856,11 @@ export default function App() {
       },
       stats: () => countStats(getEditor()),
       tabCount: () => tabsRef.current.length,
+      spellCheckText: async (text) => {
+        const bad = await misspelled(text);
+        return { words: text.split(/\s+/).filter(Boolean).length, bad: bad.map((b) => b.word) };
+      },
+      spellState: () => ({ on: spellOn, ready: spellReady, count: spellCount }),
       runSlot: (slot) => runSlot(slot),
       countBold: async () => {
         const editor = getEditor();
@@ -895,7 +957,7 @@ export default function App() {
         active: activeIdRef.current,
       }),
     };
-  }, [addTabWithDocument, getEditor, markDirty, selectTab, exportAs, runSlot]);
+  }, [addTabWithDocument, getEditor, markDirty, selectTab, exportAs, runSlot, spellOn, spellReady, spellCount]);
 
   /* Test hook: make an edit so autosave and recovery can be exercised. */
   useEffect(() => {
@@ -996,6 +1058,43 @@ export default function App() {
     }, 3000);
     return () => clearTimeout(timer);
   }, [getEditor]);
+
+  /* Test hook: spell-check a fixed string, and report what the editor exposes. */
+  useEffect(() => {
+    if (!location.search.includes('autotest=spelldebug')) return undefined;
+    const timer = setTimeout(async () => {
+      const out = {};
+      try {
+        out.text = await window.__qalamTest.spellCheckText('This paragraf has a mistkae in it.');
+        const editor = getEditor();
+        out.hasGetParagraphs = typeof (editor && editor.getParagraphs);
+        const paragraphs = (editor && editor.getParagraphs && editor.getParagraphs()) || [];
+        out.paragraphs = paragraphs.length;
+        out.firstText = paragraphs[0] ? (paragraphs[0].acceptedText || paragraphs[0].text || '').slice(0, 60) : null;
+        out.hasSetHighlights = typeof (editor && editor.setHighlights);
+      } catch (err) {
+        out.error = String(err);
+      }
+      document.body.dataset.spelldebug = JSON.stringify(out);
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [getEditor]);
+
+  /* Test hook: turn spell checking on and report what it found. */
+  useEffect(() => {
+    if (!location.search.includes('autotest=spell')) return undefined;
+    const timer = setTimeout(async () => {
+      try {
+        setSpellOn(true);
+        await new Promise((r) => setTimeout(r, 6000));
+        const state = window.__qalamTest.spellState();
+        document.body.dataset.spell = JSON.stringify({ state });
+      } catch (err) {
+        document.body.dataset.spell = JSON.stringify({ error: String(err) });
+      }
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, []);
 
   /* Browser-side run of the same self test the desktop shell calls. */
   useEffect(() => {
@@ -1155,9 +1254,7 @@ export default function App() {
                   <button type="button" onClick={() => runSlot('insert.pageNumber')} title="رقم الصفحة">
                     رقم صفحة
                   </button>
-                  <button type="button" onClick={() => runSlot('review.addComment')} title="إضافة تعليق">
-                    تعليق
-                  </button>
+
                 </div>
               )}
             />
@@ -1260,6 +1357,7 @@ export default function App() {
         </span>
         <span className="qalam-status-mid">{busy ? 'شغال…' : status}</span>
         <span className="qalam-status-stats">
+          {spellOn ? `${spellReady ? 'تدقيق' : 'بيجهّز التدقيق'} · ${spellCount} كلمة مش معروفة · ` : ''}
           {stats.words} كلمة · {stats.chars} حرف · {stats.pages || 1} صفحة
         </span>
       </div>
