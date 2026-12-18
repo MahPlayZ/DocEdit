@@ -419,6 +419,19 @@ export default function App() {
 
   /* The document is opened exactly as it is. Nothing done to make the page look right is
      allowed to reach the file, so there is nothing to undo on the way out. */
+  /* What a completed save does to the tab: the written bytes become the document this tab
+     holds, and the tab is clean only if nothing was typed while the save ran. */
+  const commitSave = useCallback((tabId, written, path, name, revisionAtSave) => {
+    setTabs((list) =>
+      list.map((item) => {
+        if (item.id !== tabId) return item;
+        const next = { ...item, bytes: written, path: path ?? item.path, name: name ?? item.name };
+        if (revisionRef.current === revisionAtSave) next.dirty = false;
+        return next;
+      })
+    );
+  }, []);
+
   const prepareDocument = useCallback((bytes) => ({ bytes, added: null }), []);
 
   const addTabWithDocument = useCallback(
@@ -581,10 +594,7 @@ export default function App() {
           if (api.reportSaveResult) api.reportSaveResult(false);
           return false;
         }
-        patchTab(tab.id, { path: res.path ?? tab.path, name: res.name ?? tab.name });
-        if (revisionRef.current === revisionAtSave) {
-          patchTab(tab.id, { dirty: false });
-        }
+        commitSave(tab.id, bytes, res.path, res.name, revisionAtSave);
         clearShadow(shadowKey(tab));
         setStatus(t('status.saved'));
         if (api.reportSaveResult) api.reportSaveResult(true);
@@ -1050,6 +1060,22 @@ export default function App() {
       },
       stats: () => countStats(getEditor()),
       tabCount: () => tabsRef.current.length,
+      saveRepeatedly: async (times, name) => {
+        const editor = getEditor();
+        const active = () => tabsRef.current.find((item) => item.id === activeIdRef.current);
+        const out = [];
+        for (let i = 0; i < times; i += 1) {
+          const tab = active();
+          const revision = revisionRef.current;
+          const buf = await editor.save();
+          const bytes = bytesForDisk(tab, buf);
+          const res = await fetch(`/save?name=${encodeURIComponent(name)}`, { method: 'POST', body: bytes });
+          commitSave(tab.id, bytes, tab.path, tab.name, revision);
+          out.push({ size: bytes.length, status: res.status });
+        }
+        return out;
+      },
+      mergeDebug: () => (globalThis.__mergeDebug || []).slice(-6),
       paragraphShape: () => {
         const editor = getEditor();
         if (!editor || !editor.getParagraphs) return { error: 'no editor' };
@@ -1406,6 +1432,46 @@ export default function App() {
       }
       document.body.dataset.regress = JSON.stringify(out);
     }, 3000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!location.search.includes('autotest=doublesave')) return undefined;
+    if (window.__doubleSaveRan) return undefined;
+    window.__doubleSaveRan = true;
+    let cancelled = false;
+    (async () => {
+      const ready = () => {
+        const editor = getEditor();
+        if (!editor || !editor.getParagraphs) return false;
+        try {
+          return editor.getParagraphs().some((p) => String(p.acceptedText ?? p.text ?? '').length > 0);
+        } catch (err) {
+          return false;
+        }
+      };
+      for (let i = 0; i < 300 && !ready(); i += 1) await new Promise((r) => setTimeout(r, 50));
+      const out = {};
+      try {
+        await window.__qalamTest.replaceText('left to right', 'SURVIVES THREE SAVES');
+        await new Promise((r) => setTimeout(r, 900));
+        out.saves = await window.__qalamTest.saveRepeatedly(3, 'multi.docx');
+        out.dirty = tabsRef.current.map((tab) => tab.dirty);
+      } catch (err) {
+        out.error = String(err);
+      }
+      if (!cancelled) document.body.dataset.doublesave = JSON.stringify(out);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [getEditor]);
+
+  useEffect(() => {
+    if (!location.search.includes('autotest=merge')) return undefined;
+    const timer = setTimeout(() => {
+      document.body.dataset.merge = JSON.stringify(window.__qalamTest.mergeDebug());
+    }, 4000);
     return () => clearTimeout(timer);
   }, []);
 

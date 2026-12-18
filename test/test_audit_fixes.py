@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST = os.path.join(ROOT, "web", "dist")
@@ -89,6 +90,24 @@ def main():
             print(("PASS " if ok else "FAIL ") + f"an edit made immediately marks the document dirty ({result})")
             if not ok:
                 failures.append("early edit: the document stayed clean")
+        # 3. the edit survives repeated saves
+        multi = os.path.join(OUT, "multi.docx")
+        if os.path.exists(multi):
+            os.remove(multi)
+        profile = tempfile.mkdtemp(prefix="warqly-multi-")
+        try:
+            html = run_page("open=fixtures/mixed-rtl.docx&autotest=doublesave", budget_ms=35000, profile=profile)
+        finally:
+            shutil.rmtree(profile, ignore_errors=True)
+        raw = attribute(html, "doublesave")
+        result = json.loads(raw.replace("&quot;", '"')) if raw else None
+        keeps = False
+        if os.path.exists(multi):
+            with zipfile.ZipFile(multi) as archive:
+                keeps = "SURVIVES THREE SAVES" in archive.read("word/document.xml").decode("utf-8", "ignore")
+        print(("PASS " if keeps else "FAIL ") + f"an edit survives three saves in a row ({result})")
+        if not keeps:
+            failures.append("repeated saves: the file no longer holds the edit")
     finally:
         server.terminate()
         try:
