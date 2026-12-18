@@ -77,6 +77,19 @@ function createWebViewBridge(core) {
       if (!res || !res.ok) return { canceled: true, error: res && res.error };
       return { canceled: false, path: res.path, name: res.name };
     },
+    async saveAs({ bytes, suggestedName, kind }) {
+      const res = await call('saveAs', {
+        dataB64: bytesToBase64(bytes),
+        suggestedName: suggestedName || 'export',
+        kind: kind || 'txt',
+      });
+      if (!res || !res.ok) return { canceled: true, error: res && res.error };
+      return { canceled: false, path: res.path, name: res.name };
+    },
+    async print() {
+      await call('print');
+      return { ok: true };
+    },
     async exportPdf({ path, suggestedName, pageWidthInches, pageHeightInches }) {
       const res = await call('exportPdf', {
         path: path || null,
@@ -146,6 +159,14 @@ function createBrowserBridge() {
     async save({ bytes, suggestedName }) {
       downloadBytes(bytes, suggestedName);
       return { canceled: false, path: null, name: suggestedName };
+    },
+    async saveAs({ bytes, suggestedName }) {
+      downloadBytes(bytes, suggestedName);
+      return { canceled: false, path: null, name: suggestedName };
+    },
+    async print() {
+      window.print();
+      return { ok: true };
     },
     async exportPdf() {
       window.print();

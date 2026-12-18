@@ -7,6 +7,7 @@ import { BLANK_DOCX_B64 } from './blankDocx.js';
 import { host as api } from './host.js';
 import { preflight } from './preflight.js';
 import { writeShadow, readShadow, clearShadow } from './recovery.js';
+import { convertDocx } from './exportText.js';
 import './app.css';
 
 function b64ToBytes(b64) {
@@ -499,6 +500,42 @@ export default function App() {
     }
   }, [getEditor, setNotice]);
 
+  const exportAs = useCallback(
+    async (kind) => {
+      const editor = getEditor();
+      const tab = tabsRef.current.find((t) => t.id === activeIdRef.current);
+      if (!editor || !tab) return;
+      setBusy(true);
+      try {
+        const base = (tab.name || 'document.docx').replace(/\.docx$/i, '');
+        if (kind === 'print') {
+          preparePrint(editor);
+          await new Promise((r) => setTimeout(r, 300));
+          const res = await api.print();
+          cleanupPrint();
+          setStatus(res && res.ok === false ? 'الطباعة ما اشتغلتش' : 'اتفتحت نافذة الطباعة');
+          return;
+        }
+        const buf = await editor.save();
+        const { markdown, html } = convertDocx(new Uint8Array(buf));
+        const isMd = kind === 'md';
+        const text = isMd ? markdown : html;
+        const res = await api.saveAs({
+          bytes: new TextEncoder().encode(text),
+          suggestedName: `${base}.${isMd ? 'md' : 'html'}`,
+          kind,
+        });
+        if (res && !res.canceled) setStatus(isMd ? 'اتصدّر Markdown' : 'اتصدّر HTML');
+        else if (res && res.error) setNotice({ kind: 'error', text: 'التصدير فشل: ' + res.error });
+      } catch (err) {
+        setNotice({ kind: 'error', text: 'التصدير فشل.' });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [getEditor, setNotice]
+  );
+
   /* Shadow copy every 30 s for every tab with unsaved edits. */
   useEffect(() => {
     const timer = setInterval(async () => {
@@ -687,6 +724,12 @@ export default function App() {
       },
       stats: () => countStats(getEditor()),
       tabCount: () => tabsRef.current.length,
+      exportText: async () => {
+        const editor = getEditor();
+        const buf = await editor.save();
+        const out = convertDocx(new Uint8Array(buf));
+        return { markdown: out.markdown, htmlLength: out.html.length };
+      },
       addTabFromUrl: async (url, name) => {
         const res = await fetch(url);
         const bytes = new Uint8Array(await res.arrayBuffer());
@@ -713,7 +756,7 @@ export default function App() {
         active: activeIdRef.current,
       }),
     };
-  }, [addTabWithDocument, getEditor, markDirty, selectTab]);
+  }, [addTabWithDocument, getEditor, markDirty, selectTab, exportAs]);
 
   /* Test hook: make an edit so autosave and recovery can be exercised. */
   useEffect(() => {
@@ -760,6 +803,20 @@ export default function App() {
       }
       document.body.dataset.tabs = JSON.stringify(out);
     }, 2500);
+    return () => clearTimeout(timer);
+  }, []);
+
+  /* Test hook: convert the open document to Markdown and HTML. */
+  useEffect(() => {
+    if (!location.search.includes('autotest=export')) return undefined;
+    const timer = setTimeout(async () => {
+      try {
+        const out = await window.__qalamTest.exportText();
+        document.body.dataset.export = JSON.stringify(out);
+      } catch (err) {
+        document.body.dataset.export = JSON.stringify({ error: String(err) });
+      }
+    }, 3000);
     return () => clearTimeout(timer);
   }, []);
 
@@ -896,6 +953,15 @@ export default function App() {
                   </button>
                   <button type="button" onClick={exportPdf} title="تصدير PDF">
                     PDF
+                  </button>
+                  <button type="button" onClick={() => exportAs('md')} title="تصدير Markdown">
+                    MD
+                  </button>
+                  <button type="button" onClick={() => exportAs('html')} title="تصدير HTML">
+                    HTML
+                  </button>
+                  <button type="button" onClick={() => exportAs('print')} title="طباعة (Ctrl+P)">
+                    طباعة
                   </button>
                   <button type="button" onClick={() => setFindOpen((v) => !v)} title="بحث واستبدال (Ctrl+F)">
                     بحث

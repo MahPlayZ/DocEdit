@@ -32,6 +32,9 @@ DocEdit.exe --selftest
 - الكتابة والتنسيق: بولد، إيتاليك، أندرلاين، نوع الخط وحجمه ولونه، عناوين، محاذاة، اتجاه النص.
 - قوايم نقط وأرقام، جداول، إدراج صور.
 - بحث واستبدال، عد الكلمات والصفحات.
+- أكتر من مستند مفتوح في نفس الوقت، كل واحد بتاريخ تراجع مستقل.
+- نسخة احتياطية تلقائية كل ٣٠ ثانية، ولو البرنامج قفل قبل الحفظ بيسألك تفتحها.
+- تصدير PDF و Markdown و HTML، وطباعة.
 - تصدير PDF.
 - العربي من اليمين للشمال.
 
@@ -98,6 +101,9 @@ Runs the checks that need no window and writes `%LOCALAPPDATA%\DocEdit\selftest.
 - Typing and formatting: bold, italic, underline, font family, size, colour, headings, alignment, text direction.
 - Bulleted and numbered lists, tables, image insert.
 - Find and replace, word and page count.
+- Several documents open at once, each with its own undo history.
+- An automatic shadow copy every 30 seconds, offered back on the next launch if the app closed before a save.
+- PDF, Markdown and HTML export, and printing.
 - PDF export.
 - Arabic right-to-left.
 

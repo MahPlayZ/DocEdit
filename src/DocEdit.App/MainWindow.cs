@@ -254,6 +254,18 @@ public class MainWindow : Window
                     Reply(id, await ExportPdfAsync(root));
                     break;
 
+                case "saveAs":
+                    Reply(id, SaveExport(
+                        GetString(root, "dataB64"),
+                        GetString(root, "suggestedName"),
+                        GetString(root, "kind")));
+                    break;
+
+                case "print":
+                    _web.CoreWebView2.ShowPrintUI(CoreWebView2PrintDialogKind.Browser);
+                    Reply(id, new Dictionary<string, object?> { ["ok"] = true });
+                    break;
+
                 case "saveResult":
                     _saveRequest?.TrySetResult(root.TryGetProperty("ok", out var saveOk) && saveOk.ValueKind == JsonValueKind.True);
                     _saveRequest = null;
@@ -389,6 +401,50 @@ public class MainWindow : Window
         catch (Exception ex)
         {
             AppLog.Write("save failed", ex);
+            return Fail(AppLog.Friendly(ex));
+        }
+    }
+
+    /// <summary>Writes Markdown or HTML, which the editor produced itself.</summary>
+    private Dictionary<string, object?> SaveExport(string? dataB64, string? suggestedName, string? kind)
+    {
+        if (string.IsNullOrEmpty(dataB64))
+        {
+            return Fail("no content");
+        }
+
+        try
+        {
+            var filter = kind switch
+            {
+                "md" => "Markdown (*.md)|*.md",
+                "html" => "HTML (*.html)|*.html",
+                _ => "All files (*.*)|*.*",
+            };
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "صدّر الملف",
+                Filter = filter,
+                FileName = string.IsNullOrWhiteSpace(suggestedName) ? "export" : suggestedName,
+                AddExtension = true,
+            };
+
+            if (dialog.ShowDialog(this) != true)
+            {
+                return new Dictionary<string, object?> { ["ok"] = false, ["canceled"] = true };
+            }
+
+            File.WriteAllBytes(dialog.FileName, Convert.FromBase64String(dataB64));
+            return new Dictionary<string, object?>
+            {
+                ["ok"] = true,
+                ["path"] = dialog.FileName,
+                ["name"] = Path.GetFileName(dialog.FileName),
+            };
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("export failed", ex);
             return Fail(AppLog.Friendly(ex));
         }
     }
