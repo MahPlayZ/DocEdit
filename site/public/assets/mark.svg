@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 28" role="img" aria-label="Warqly">
+  <path d="M2 1.5h12.2L22 8.8v17.7H2z" fill="#14584a"/>
+  <path d="M14.2 1.5v7.3H22z" fill="#0a3a31"/>
+  <rect x="5.4" y="12.4" width="9.2" height="1.5" rx="0.75" fill="#fcfbf7"/>
+  <rect x="5.4" y="16.3" width="11.2" height="1.5" rx="0.75" fill="#fcfbf7"/>
+  <rect x="5.4" y="20.2" width="7" height="1.5" rx="0.75" fill="#fcfbf7"/>
+</svg>

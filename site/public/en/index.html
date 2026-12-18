@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Warqly — a light Word-like editor for Windows</title>
+<meta name="description" content="Warqly opens real .docx files and saves them without wrecking the formatting, with Arabic right-to-left working like English. One file, no install.">
+<meta name="theme-color" content="#fbfaf6">
+<link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="preload" as="image" href="../assets/ar-report-3.webp">
+<meta property="og:title" content="Warqly — a light Word-like editor for Windows">
+<meta property="og:description" content="Opens real .docx files and saves them without wrecking the formatting. Arabic right-to-left works like English. One file, no install.">
+<meta property="og:type" content="website">
+</head>
+<body>
+
+<header class="wrap site-head">
+  <a class="brand" href="../"><img src="../assets/mark.svg" alt="" width="20" height="24"><span class="wordmark"><span class="w">W</span>arqly</span></a>
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#roadmap">Roadmap</a>
+    <a href="#download">Download</a>
+    <a href="#faq">Questions</a>
+    <a class="lang" href="../" hreflang="ar" lang="ar">العربية</a>
+  </nav>
+</header>
+
+<main class="wrap">
+
+  <section class="hero">
+    <p class="eyebrow">A document editor for Windows</p>
+    <h1>An editor that opens Word files and saves them as they were.</h1>
+    <p class="lead">Warqly is one file on Windows: run it without installing, write and format Arabic right-to-left, and save a file that still opens in Word with its formatting intact.</p>
+    <div class="cta-row">
+      <a class="btn" href="https://github.com/MahPlayZ/Warqly/releases/tag/v0.4.3">Download version 0.4.3</a>
+      <a class="btn btn--ghost" href="#roadmap">See what's coming</a>
+    </div>
+    <div class="facts">
+      <div><b>73 MB</b>, one file</div>
+      <div><b>No install</b></div>
+      <div><b>Windows 10 and 11</b></div>
+      <div><b>0.4.3</b> early build</div>
+    </div>
+    <figure class="shot">
+      <img src="../assets/ar-report-3.webp" width="1800" height="1200" alt="The editor open on an Arabic document with a heading, lists and a table" fetchpriority="high">
+      <figcaption class="caption">The editor on an Arabic document with headings, lists and a table. Screenshot from the program itself, 1800 pixels wide.</figcaption>
+    </figure>
+  </section>
+
+  <section class="sec" id="how">
+    <h2>Open it, edit it, save it, and the file stays as it was</h2>
+    <p>The program reads the Word file itself (Open XML) and writes back into it. It does not turn your document into an image, and it does not rebuild it from what is on screen. So headings, lists, tables, images, fonts and colours come back as they went in, and you can open the file in Word afterwards and carry on.</p>
+    <p>What it does not promise: a page that matches Word's layout to the millimetre. That is not what this program is for, and we say so up front rather than let you find out after saving.</p>
+  </section>
+
+  <section class="sec" id="features">
+    <h2>What it does today <span class="chip chip--now">Available now</span></h2>
+    <p class="sub">These are in version 0.4.3, the build you download, and they were tested on real files.</p>
+
+    <div class="feat-grid">
+<article class="feat">
+        <h3>Opens Word files and saves them safely</h3>
+        <p>Open the file a teacher or an employer sent you, change it, save, and a document opened and saved without editing comes back byte for byte, and nothing the app does to make a page look right is ever written into the file. The save goes to a temporary file that is swapped into place, one <span dir="ltr">.bak</span> copy is kept, and a file another program changed is never overwritten without asking you.</p>
+      </article>
+
+      <article class="feat">
+        <h3>Arabic right-to-left, done properly</h3>
+        <p>Arabic types and formats from the right, and numbers or English words inside Arabic sit in the right place. Arabic list markers now sit next to their line instead of away from it. One document can hold both languages.</p>
+      </article>
+
+      <article class="feat">
+        <h3>Formatting on one bar</h3>
+        <p>Bold, italic, underline, font family, size and colour, headings, alignment and text direction. All of it sits above the page, not buried in menus.</p>
+      </article>
+
+      <article class="feat">
+        <h3>Tables and lists</h3>
+        <p>Add a table, add rows and columns, type into the cells, and it is still a table after saving. Lists have levels, and the numbering sorts itself out when you add or remove an item.</p>
+      </article>
+
+      <article class="feat">
+        <h3>Images inside the document</h3>
+        <p>Drop an image from your machine anywhere on the page and it is stored inside the file, so it travels with the document when you send it.</p>
+      </article>
+
+      <article class="feat">
+        <h3>Find, replace and word count</h3>
+        <p>Search a long document and change every occurrence at once, while the bottom of the window keeps count of words, characters and pages as you type.</p>
+      </article>
+
+      <article class="feat">
+        <h3>Export and print</h3>
+        <p>Turn the document into a PDF to send something nobody can edit, or into Markdown and HTML with link and image targets kept and lists nested correctly. Printing was fixed after it produced blank sheets, and that fix still needs one real print on Windows to confirm it.</p>
+      </article>
+
+      <article class="feat">
+        <h3>Several documents, each with its own recovery</h3>
+        <p>Tabs: a few documents open together, each with its own undo history and its own unsaved marker. Each one keeps its own recovery copy, and if the program closed before you saved it offers that copy back in Arabic.</p>
+      </article>
+
+      <article class="feat">
+        <h3>Starter documents</h3>
+        <p>Eight documents with real content rather than filler: CV, formal letter, school report and research paper, each in Arabic and English. Open one from the templates button and edit it.</p>
+      </article>
+
+      <article class="feat">
+        <h3>Headers, footers and page numbers</h3>
+        <p>Add a header, a footer and page numbers, saved as real Word header and footer parts, so the file stays correct when you open it in Word.</p>
+      </article>
+
+      <article class="feat">
+        <h3>Word's shortcuts, and the small things</h3>
+        <p>Ctrl+S, Ctrl+B, Ctrl+F, Ctrl+Z: the keys your hands already know. The same file will not open twice, a second copy of the app will not start, and long file paths work.</p>
+      </article>
+
+      <article class="feat">
+        <h3>Spellcheck, and your own dictionary</h3>
+        <p>A flagged word can be added to your own dictionary, kept per language. Everything you added is listed, and you can remove any word from the list.</p>
+      </article>
+
+      <article class="feat">
+        <h3>Switch the interface language, not the document</h3>
+        <p>A button at the end of the toolbar switches the app's own words between Arabic and English and remembers the choice. Your document's language and direction are never touched: an Arabic document still reads right to left inside the English interface, and the other way round.</p>
+      </article>
+
+      <article class="feat">
+        <h3>A clear message when something is wrong</h3>
+        <p>A corrupt file, a file that is not a Word document, a password-protected one: the program tells you what the problem is instead of opening a blank page and calling it done. Errors go to a log, and you see one plain sentence.</p>
+      </article>
+    </div>
+    
+    <p class="note">Known issue: this is the only one left in this build. An Arabic bulleted list draws its bullet slightly outside the text column. The document itself is unaffected; it is the drawing on screen only, and the fix is in the editor engine and coming next.</p>
+  </section>
+
+  <section class="sec" id="both">
+    <h2>Arabic and English in the same program</h2>
+    <p>Direction is set per paragraph, so you never pick a language for the whole program. Writing a report in English with Arabic quotes in the same document is not a problem.</p>
+    <figure class="shot">
+      <img src="../assets/en-plan-3.webp" width="1800" height="1200" alt="An English document open in the editor" loading="lazy">
+      <figcaption class="caption">The same editor on an English document. Screenshot from the program, 1800 pixels wide.</figcaption>
+    </figure>
+  </section>
+
+  <section class="sec" id="roadmap">
+    <h2>What's coming <span class="chip chip--soon">Coming</span></h2>
+    <p class="sub">The plan is split into versions so you can try each one and say what you think instead of waiting months. Nothing below is in the build you download today.</p>
+
+    <div class="road">
+<article class="road-card">
+        <p class="ver">Next</p>
+        <h3>Comments, PDF and fonts</h3>
+        <ul>
+          <li>Comments on text, the way Word does them.</li>
+          <li>A navigation pane that lists every heading and jumps to it.</li>
+          <li>Full Arabic font support, and adding new fonts easily.</li>
+          <li>Recover text from a damaged file into a new document.</li>
+          <li>PDF to Word, and merging and splitting PDFs inside the program.</li>
+        </ul>
+      </article>
+
+      <article class="road-card">
+        <p class="ver">After that</p>
+        <h3>The writing itself</h3>
+        <ul>
+          <li>Night and focus mode, and an assistant for summarising, translating and rewriting with your own key.</li>
+          <li>Compare two versions, password-protect a document, signature and stamp.</li>
+          <li>Turn a document into page images, and search across all your documents.</li>
+          <li>Read-aloud, writing statistics, and automatic formatting tidy-up.</li>
+        </ul>
+      </article>
+    </div>
+    <p class="note">After that, as it fits: reading text out of images (OCR) as an optional download, and saving into a Drive folder.</p>
+  </section>
+
+  <section class="sec" id="download">
+    <div class="dl">
+      <div>
+        <h2>Download version 0.4.3</h2>
+        <ul class="dl-list">
+          <li>Version: <b>0.4.3</b>, 18 December 2026</li>
+          <li>File: <b dir="ltr">Warqly.exe</b>, 73 MB, one file</li>
+          <li>Install: <b>none</b>, download it and double-click</li>
+          <li>System: <b>Windows 10 and 11</b> (64-bit)</li>
+          <li>Internet: <b>not needed</b> after the download</li>
+          <li>License: <b>GPL-3.0</b></li>
+          <li>File hash (SHA-256): <span class="hash">379a420c52d585b94c14463ce592c82ae4e501eb9545c7ad5e292c0549b07ca5</span>
+            <span class="hash-how">To check the file arrived intact: after downloading, open PowerShell in your download folder, run <code>Get-FileHash .\Warqly.exe</code>, and compare the result with this.</span>
+          </li>
+        </ul>
+        <div class="cta-row" style="margin-top:22px">
+          <a class="btn" href="https://github.com/MahPlayZ/Warqly/releases/tag/v0.4.3">Download from GitHub</a>
+          <a class="btn btn--ghost" href="https://github.com/MahPlayZ/Warqly">Source on GitHub</a>
+        </div>
+      </div>
+      <div>
+        <p class="honest">If you tried an earlier build, your settings and any recovered document move across on first run.</p>
+        <p class="honest">An early build, marked pre-release on GitHub, not a finished product. Not in it yet: tracked changes and comments, the old <span dir="ltr">.doc</span> and <span dir="ltr">.rtf</span> formats, and page-for-page Word layout. Very large files (hundreds of pages) are slow.</p>
+        <p class="honest">Windows 11 has the WebView2 runtime already. Windows 10, especially LTSC, may not. If it is missing the program says so and shows you the route: a small online installer, or the 281 MB offline one for a machine with no internet. That is a one-time setup.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="faq">
+    <h2>Quick questions</h2>
+    <div class="faq">
+      <div>
+        <h3>Does it run on Mac or Linux?</h3>
+        <p>No. It is a Windows program, built on WPF with WebView2.</p>
+      </div>
+      <div>
+        <h3>Does it need an account or a connection?</h3>
+        <p>No account and no sign-up. It works offline once downloaded.</p>
+      </div>
+      <div>
+        <h3>Does it cost anything?</h3>
+        <p>No. It is free, and the source is open under <a href="https://github.com/MahPlayZ/Warqly/blob/main/LICENSE" dir="ltr">GPL-3.0</a>.</p>
+      </div>
+      <div>
+        <h3>Does it open Word files with Arabic in them?</h3>
+        <p>Yes, and that is one of the main reasons it exists. Arabic files open right-to-left and their formatting is kept.</p>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="wrap site-foot">
+  <div class="row">
+    <span>Warqly, a document editor for Windows</span>
+    <span class="sep">·</span>
+    <a href="https://github.com/MahPlayZ/Warqly">GitHub</a>
+    <span class="sep">·</span>
+    <a href="https://github.com/MahPlayZ/Warqly/blob/main/LICENSE" dir="ltr">GPL-3.0</a>
+    <span class="sep">·</span>
+    <span>No trackers and no ads on this page.</span>
+  </div>
+</footer>
+
+</body>
+</html>
