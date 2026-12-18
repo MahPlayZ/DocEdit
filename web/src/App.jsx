@@ -252,6 +252,7 @@ export default function App() {
   const [ask, setAsk] = useState(null);
   const [notice, setNoticeState] = useState(null);
   const [recovery, setRecovery] = useState(null);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
 
   const setNotice = useCallback((value) => {
     setNoticeState(value);
@@ -428,6 +429,23 @@ export default function App() {
       setTimeout(refreshStats, 200);
     },
     [refreshStats]
+  );
+
+  const openTemplate = useCallback(
+    async (file, label) => {
+      try {
+        const res = await fetch(`./templates/${file}`);
+        if (!res.ok) throw new Error('missing');
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        addTabWithDocument({ bytes, path: null, name: label });
+        setTemplatesOpen(false);
+        setStatus(`اتفتح قالب ${label}`);
+        setTimeout(refreshStats, 900);
+      } catch (err) {
+        setNotice({ kind: 'error', text: 'القالب ما اتفتحش.' });
+      }
+    },
+    [addTabWithDocument, refreshStats, setNotice]
   );
 
   const saveFile = useCallback(
@@ -966,6 +984,9 @@ export default function App() {
                   <button type="button" onClick={() => setFindOpen((v) => !v)} title="بحث واستبدال (Ctrl+F)">
                     بحث
                   </button>
+                  <button type="button" onClick={() => setTemplatesOpen(true)} title="قوالب جاهزة">
+                    قوالب
+                  </button>
                 </div>
               )}
             />
@@ -979,6 +1000,36 @@ export default function App() {
           <button type="button" onClick={() => setNotice(null)} aria-label="إغلاق">
             ✕
           </button>
+        </div>
+      )}
+
+      {templatesOpen && (
+        <div className="qalam-modal-backdrop">
+          <div className="qalam-modal qalam-templates" dir="rtl">
+            <h3>قوالب جاهزة</h3>
+            <p className="qalam-templates-hint">اختر قالباً وابدأ الكتابة فوقه. كل قالب مستند حقيقي بمحتوى كامل.</p>
+            <div className="qalam-template-grid">
+              {[
+                ['cv-ar.docx', 'سيرة ذاتية (عربي)'],
+                ['cv-en.docx', 'CV (English)'],
+                ['letter-ar.docx', 'خطاب رسمي (عربي)'],
+                ['letter-en.docx', 'Formal letter (English)'],
+                ['report-ar.docx', 'تقرير مدرسي (عربي)'],
+                ['report-en.docx', 'School report (English)'],
+                ['paper-ar.docx', 'ورقة بحثية (عربي)'],
+                ['paper-en.docx', 'Research paper (English)'],
+              ].map(([file, label]) => (
+                <button key={file} type="button" className="qalam-template" onClick={() => openTemplate(file, label)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="qalam-modal-actions">
+              <button type="button" onClick={() => setTemplatesOpen(false)}>
+                إغلاق
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

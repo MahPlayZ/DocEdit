@@ -317,3 +317,41 @@ body,
   flex: 1;
   min-height: 0;
 }
+
+.qalam-templates {
+  max-width: 560px;
+}
+
+.qalam-templates h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.qalam-templates-hint {
+  margin: 0 0 14px;
+  color: #6b7280;
+  font-size: 12.5px;
+}
+
+.qalam-template-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.qalam-template {
+  font: inherit;
+  font-size: 13px;
+  text-align: right;
+  padding: 10px 12px;
+  border: 1px solid #cdd2da;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.qalam-template:hover {
+  border-color: #2f6feb;
+  background: #f5f8ff;
+}
