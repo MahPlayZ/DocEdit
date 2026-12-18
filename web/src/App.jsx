@@ -10,6 +10,7 @@ import { host as api } from './host.js';
 import { preflight } from './preflight.js';
 import { writeShadow, readShadows, clearShadow } from './recovery.js';
 import { convertDocx } from './exportText.js';
+import { fixRtlListIndents } from './rtlIndent.js';
 import './app.css';
 
 function b64ToBytes(b64) {
@@ -357,6 +358,13 @@ export default function App() {
     [getEditor, setNotice]
   );
 
+  /* Every document is opened through here, so the right-to-left list fix applies once. */
+  const prepareDocument = useCallback((bytes) => {
+    const fixed = fixRtlListIndents(bytes);
+    if (fixed.changed) document.body.dataset.rtlIndents = String(fixed.changed);
+    return fixed.bytes;
+  }, []);
+
   const addTabWithDocument = useCallback(
     (doc) => {
       if (doc.path) {
@@ -373,7 +381,7 @@ export default function App() {
       tabSeq += 1;
       const tab = {
         id: `tab-${tabSeq}`,
-        bytes: doc.bytes,
+        bytes: prepareDocument(doc.bytes),
         path: doc.path || null,
         name: doc.name || 'مستند.docx',
         dirty: false,
@@ -907,6 +915,36 @@ export default function App() {
       },
       stats: () => countStats(getEditor()),
       tabCount: () => tabsRef.current.length,
+      listHtml: () => {
+        const pane = document.querySelector('.qalam-tab-pane:not([hidden])');
+        const marker = pane && pane.querySelector('.docx-list-marker');
+        if (!marker) return '';
+        const par = marker.closest('.docx-paragraph');
+        return par.cloneNode(true).outerHTML.slice(0, 2000);
+      },
+      listGeometry: () => {
+        const pane = document.querySelector('.qalam-tab-pane:not([hidden])');
+        if (!pane) return [];
+        return Array.from(pane.querySelectorAll('.docx-list-marker')).slice(0, 8).map((el) => {
+          const rect = el.getBoundingClientRect();
+          const par = el.closest('.docx-paragraph') || el.parentElement;
+          const run = par ? par.querySelector('.layout-run-text') : null;
+          const runRect = run ? run.getBoundingClientRect() : null;
+          const pRect = par ? par.getBoundingClientRect() : null;
+          return {
+            text: (el.textContent || '').slice(0, 12),
+            style: el.getAttribute('style'),
+            left: Math.round(rect.left),
+            right: Math.round(rect.right),
+            parLeft: pRect ? Math.round(pRect.left) : null,
+            parRight: pRect ? Math.round(pRect.right) : null,
+            dir: par ? getComputedStyle(par).direction : null,
+            runLeft: runRect ? Math.round(runRect.left) : null,
+            runRight: runRect ? Math.round(runRect.right) : null,
+            parText: par ? (par.textContent || '').slice(0, 10) : '',
+          };
+        });
+      },
       dirtyFlags: () => tabsRef.current.map((t) => ({ name: t.name, dirty: t.dirty })),
       shadowCount: async () => (await readShadows()).length,
       forceShadow: async () => {
@@ -1186,6 +1224,15 @@ export default function App() {
         out.error = String(err);
       }
       document.body.dataset.regress = JSON.stringify(out);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!location.search.includes('autotest=listgeo')) return undefined;
+    const timer = setTimeout(() => {
+      document.body.dataset.listgeo = JSON.stringify(window.__qalamTest.listGeometry());
+      document.body.dataset.listhtml = window.__qalamTest.listHtml();
     }, 3000);
     return () => clearTimeout(timer);
   }, []);

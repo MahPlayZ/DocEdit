@@ -51,6 +51,18 @@ Warqly.exe --selftest
 
 النسخة دي أول بناء قابل للتجربة، مش منتج نهائي.
 
+### النسخة ٠.٣.٠
+
+- الاسم بقى Warqly، وبيانات البرنامج في `%LOCALAPPDATA%\Warqly`، وفولدر `DocEdit` القديم بينتقل تلقائياً.
+- الحفظ بقى آمن: بيكتب في ملف مؤقت وينقله على الملف الأصلي، وبيحتفظ بنسخة `.bak` واحدة، وبيسأل قبل ما يكتب فوق ملف اتغيّر من برنامج تاني.
+- علامة «معدّل» بقت لكل مستند على حدة، ومش بتظهر لمجرد فتح الملف.
+- الطباعة بتستنى لحد ما مهمة الطباعة تخلص بدل ما تطلع ورق فاضي.
+- تصدير Markdown و HTML بقى فيه روابط الصور واللينكات والقوايم المتداخلة صح.
+- نسخة استرجاع لكل مستند مفتوح، مش للمستند النشط بس.
+- الملف نفسه مش بيتفتح مرتين، والبرنامج مش بيشتغل نسختين.
+- المسارات الطويلة بتشتغل.
+- القوايم العربية من اليمين لليسار بقت النقطة جنب السطر مش بعيدة عنه.
+
 ### النسخة ٠.٢.٠
 
 - أكتر من مستند مفتوح في تابات، كل واحد بتاريخ تراجع وحالة حفظ مستقلة.
@@ -132,6 +144,18 @@ Runs the checks that need no window and writes `%LOCALAPPDATA%\Warqly\selftest.j
 - Very large documents (hundreds of pages) will feel slow.
 
 This is an early build meant to be tried, not a finished product.
+
+### v0.3.0
+
+- Renamed to Warqly; app data lives in `%LOCALAPPDATA%\Warqly`, and an old `DocEdit` folder is moved across on first run.
+- Saves are atomic: a temporary file is swapped onto the target, one `.bak` generation is kept, and a file another program changed is never overwritten without asking.
+- The modified marker is per document and no longer appears just because a file was opened.
+- Printing waits for the print job instead of tearing the print view down first.
+- Markdown and HTML export carry image and link targets, and nest lists correctly.
+- A recovery copy per open document, not only for the active one.
+- The same file cannot be open twice, and a second copy of the app will not start.
+- Long paths work.
+- Arabic right-to-left list markers sit next to their line instead of away from it.
 
 ### v0.2.0
 
