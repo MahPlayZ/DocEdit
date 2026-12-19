@@ -292,9 +292,12 @@ export default function App() {
   const ignoredRef = useRef(new Set());
   const spellCacheRef = useRef(new Map());
 
-  /* The headings of the open document: read from its own bytes, then given the block ids the
-     editor knows them by. The pane follows the active tab. */
-  const outlineBytes = (tabs.find((tab) => tab.id === activeId) || {}).bytes || null;
+  /* The headings of the open document, read from the bytes as last saved or opened: a heading
+     renamed and saved is a heading the pane has to show, and the editor's own paragraphs carry
+     no style id to read a level from. `savedBytes` is a fresh array on every save, so the list
+     rebuilds then; the tab's `bytes` stay the document as opened, which nothing may reload from. */
+  const outlineTab = tabs.find((tab) => tab.id === activeId) || {};
+  const outlineBytes = outlineTab.savedBytes || outlineTab.bytes || null;
   useEffect(() => {
     if (!outlineOpen) {
       setOutline([]);
@@ -384,7 +387,7 @@ export default function App() {
       if (!editor || !editor.exec) return;
       let result;
       try {
-        result = editor.exec({ type: 'setPageSetup', ...values, scope: 'document' });
+        result = editor.exec({ type: 'setPageSetup', ...values });
       } catch (err) {
         setNotice({ text: t('setup.failed') });
         return;
@@ -1692,6 +1695,96 @@ export default function App() {
     }, 2500);
     return () => clearTimeout(timer);
   }, [openPageSetup, activeId]);
+
+  /* Test hook: rename a heading, save, and report the pane's list before and after. */
+  useEffect(() => {
+    if (!location.search.includes('autotest=staleoutline')) return undefined;
+    const list = () => Array.from(document.querySelectorAll('.qalam-outline li button')).map((el) => el.textContent);
+    const timer = setTimeout(async () => {
+      if (window.__staleRan) return;
+      window.__staleRan = true;
+      setOutlineOpen(true);
+      setTimeout(async () => {
+        const before = list();
+        const editor = editorsRef.current.get(activeId);
+        if (editor) {
+          const headings = readOutline(outlineTab.savedBytes || outlineTab.bytes);
+          const placed = withBlockIds(headings, editor.getParagraphs ? editor.getParagraphs() : []);
+          const first = placed.find((item) => item.blockId);
+          if (first) {
+            /* Text inserts at the selection, not at a target: put the caret at the heading's
+               first character and type there, as a person would. */
+            const current = editor.getSelectionRange();
+            const at = { blockId: first.blockId, offset: 0 };
+            window.__renameResult = editor.exec({
+              type: 'setSelection',
+              range: { anchor: at, head: at, scope: current ? current.scope : undefined },
+            });
+            window.__renameResult = editor.exec({ type: 'insertText', text: 'Renamed ' });
+          }
+        }
+        const renamed = editor && editor.getParagraphs
+          ? editor.getParagraphs().slice(0, 3).map((item) => (item.acceptedText ?? item.text ?? '').slice(0, 24))
+          : [];
+        /* A person types and then saves: let the edit settle, so the tab is dirty before the
+           save reads it, exactly as it would be in a real session. */
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        const savedOk = await saveFile(false);
+        setTimeout(() => {
+          const tabNow = tabsRef.current.find((item) => item.id === activeIdRef.current) || {};
+          let savedHasRename = null;
+          try {
+            const bytes = tabNow.savedBytes;
+            savedHasRename = bytes
+              ? new TextDecoder('utf-8', { fatal: false }).decode(bytes).includes('Renamed')
+              : false;
+          } catch (err) {
+            savedHasRename = 'decode failed';
+          }
+          document.body.dataset.staleoutline = JSON.stringify({
+            before,
+            after: list(),
+            renamed,
+            savedOk,
+            hasSavedBytes: Boolean(tabNow.savedBytes),
+            savedBytesLength: tabNow.savedBytes ? tabNow.savedBytes.length : 0,
+            savedHasRename,
+            exec: window.__renameResult ? JSON.parse(JSON.stringify(window.__renameResult)) : null,
+          });
+        }, 1500);
+      }, 2000);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [activeId, outlineTab, saveFile]);
+
+  /* Test hook: change the top margin for THIS SECTION only and post the result for inspection. */
+  useEffect(() => {
+    if (!location.search.includes('autotest=scopesetup')) return undefined;
+    const timer = setTimeout(() => {
+      openPageSetup();
+      setTimeout(async () => {
+        const top = document.querySelectorAll('.qalam-setup-field input')[0];
+        if (top) {
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+          setter.call(top, '3.00');
+          top.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        setTimeout(async () => {
+          const apply = document.querySelector('.qalam-setup-apply');
+          if (apply) apply.click();
+          setTimeout(async () => {
+            const editor = editorsRef.current.get(activeId);
+            const buf = editor && editor.save ? await editor.save() : null;
+            if (buf) {
+              await fetch('/save?name=two-sections-out.docx', { method: 'POST', body: buf });
+            }
+            document.body.dataset.scopesetup = JSON.stringify({ posted: Boolean(buf) });
+          }, 900);
+        }, 400);
+      }, 1200);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [activeId, openPageSetup]);
 
   useEffect(() => {
     if (!location.search.includes('autotest=spellpanel')) return undefined;

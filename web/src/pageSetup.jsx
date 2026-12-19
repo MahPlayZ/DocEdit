@@ -36,6 +36,9 @@ function paperOf(setup) {
 export function PageSetup({ t, dir, setup, onApply, onClose }) {
   const [paper, setPaper] = useState(() => paperOf(setup));
   const [landscape, setLandscape] = useState(() => (setup ? setup.orientation === 'landscape' : false));
+  /* Which sections the change lands in. The section the cursor is in is the safe default: a
+     document with deliberate per-section layout must not be flattened by a dialog. */
+  const [scope, setScope] = useState('section');
   const [margins, setMargins] = useState(() => ({
     top: setup ? toCm(setup.marginsTwips.top) : '2.54',
     right: setup ? toCm(setup.marginsTwips.right) : '2.54',
@@ -126,6 +129,14 @@ export function PageSetup({ t, dir, setup, onApply, onClose }) {
           </div>
         </div>
 
+        <label className="qalam-setup-row">
+          <span>{t('setup.scope')}</span>
+          <select value={scope} onChange={(event) => setScope(event.target.value)}>
+            <option value="section">{t('setup.scope.section')}</option>
+            <option value="document">{t('setup.scope.document')}</option>
+          </select>
+        </label>
+
         <div className="qalam-setup-margins">
           {['top', 'right', 'bottom', 'left'].map(field)}
         </div>
@@ -149,6 +160,7 @@ export function PageSetup({ t, dir, setup, onApply, onClose }) {
                 marginRight: sideTwips('right'),
                 marginBottom: sideTwips('bottom'),
                 marginLeft: sideTwips('left'),
+                scope,
               })
             }
           >
