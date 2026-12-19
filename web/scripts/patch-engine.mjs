@@ -56,3 +56,84 @@ if (patched === 0 && already === 0) {
 }
 
 console.log(`engine patch: ${patched} file(s) patched, ${already} already patched`);
+
+/* ---------------------------------------------------------------------------------------------
+ * The heading outline the table of contents is built from.
+ *
+ * The engine collects headings from BODY paragraphs only, and only through a paragraph STYLE:
+ * a heading inside a table cell and a paragraph whose own `w:outlineLvl` makes it a heading are
+ * both left out, so the contents lists fewer headings than Word's own contents would, and fewer
+ * than this app's navigation pane shows. The pane reads the file the way Word does; the contents
+ * is taught the same rule here.
+ *
+ * Two surgical changes in `collectDocumentOutline` and the body walker it uses:
+ *   1. the walk descends into tables (rows and cells, nested tables too), keeping document order;
+ *   2. a paragraph with no heading style still counts when its own `w:outlineLvl` is 0..8.
+ * ------------------------------------------------------------------------------------------- */
+
+const OUTLINE_WALK_BEFORE =
+  'return !t||t.kind==="textValue"?[]:t.children.filter(n=>n.kind==="paragraph")}';
+
+const OUTLINE_WALK_AFTER =
+  'if(!t||t.kind==="textValue")return [];' +
+  'const walk=list=>{const out=[];for(const n of list){' +
+  'if(n.kind==="paragraph"){out.push(n);continue}' +
+  'if(n.kind==="table"){for(const row of n.children){' +
+  'if(row.kind!=="tableRow")continue;' +
+  'for(const cell of row.children){' +
+  'if(cell.kind!=="tableCell")continue;' +
+  'out.push(...walk(cell.children));}}}' +
+  '}return out};return walk(t.children)}';
+
+const OUTLINE_LEVELS_BEFORE =
+  'function Xt(e,t){let n=yt(t);if(n.size===0)return [];let r=[];for(let o of gt(e)){if(!q(o))continue;' +
+  'let i=ht(o);if(i===void 0)continue;let c=n.get(i);if(c===void 0)continue;';
+
+const OUTLINE_LEVELS_AFTER =
+  'function Xt(e,t){let n=yt(t);let r=[];for(let o of gt(e)){if(!q(o))continue;' +
+  'let i=ht(o),c=i===void 0?void 0:n.get(i);' +
+  'if(c===void 0){const _p=Ke(o,"pPr"),_l=_p?Ke(_p,"outlineLvl"):void 0,_v=_l?z(_l,"val"):void 0;' +
+  '_v!==void 0&&/^[0-8]$/.test(_v)&&(c=Number(_v));}' +
+  'if(c===void 0)continue;';
+
+const OUTLINE_MARK = 'const _p=Ke(o,"pPr")';
+
+let outlinePatched = 0;
+let outlineAlready = 0;
+
+for (const name of readdirSync(DIST)) {
+  if (!name.endsWith('.js') && !name.endsWith('.cjs')) continue;
+  const path = join(DIST, name);
+  const text = readFileSync(path, 'utf8');
+  if (text.includes(OUTLINE_MARK)) {
+    outlineAlready += 1;
+    continue;
+  }
+  if (!text.includes(OUTLINE_WALK_BEFORE) && !text.includes(OUTLINE_LEVELS_BEFORE)) continue;
+  if (!text.includes(OUTLINE_WALK_BEFORE) || !text.includes(OUTLINE_LEVELS_BEFORE)) {
+    console.error(
+      `The heading-outline code was only half found in ${name}; refusing to patch it. ` +
+        'Re-check what the contents lists against the navigation pane before building.'
+    );
+    process.exit(1);
+  }
+  const next = text
+    .split(OUTLINE_WALK_BEFORE)
+    .join(OUTLINE_WALK_AFTER)
+    .split(OUTLINE_LEVELS_BEFORE)
+    .join(OUTLINE_LEVELS_AFTER);
+  writeFileSync(path, next);
+  outlinePatched += 1;
+  console.log(`patched the heading outline in ${name}`);
+}
+
+if (outlinePatched === 0 && outlineAlready === 0) {
+  console.error(
+    'The heading-outline code the contents is built from was not found in the installed engine. ' +
+      'Re-check what the contents lists against the navigation pane before building.'
+  );
+  process.exit(1);
+}
+
+console.log(`heading outline patch: ${outlinePatched} file(s) patched, ${outlineAlready} already patched`);
+
