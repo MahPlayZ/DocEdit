@@ -114,6 +114,103 @@ body,
   margin-inline-start: auto;
 }
 
+.qalam-find-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  border-bottom: 1px solid #e2e4e8;
+  background: #fff;
+}
+
+.qalam-find-wrap .qalam-find {
+  border-bottom: none;
+}
+
+.qalam-find-scope {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: #eef0f4;
+  border-radius: 6px;
+}
+
+.qalam-find-scope button {
+  border: none;
+  background: transparent;
+  color: #5b6270;
+}
+
+.qalam-find-scope .qalam-find-scope-on {
+  background: #fff;
+  color: #1f2430;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.qalam-find-note {
+  color: #8a8f98;
+}
+
+.qalam-find-results {
+  list-style: none;
+  margin: 0;
+  padding: 2px 10px 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  border-top: 1px solid #e2e4e8;
+}
+
+.qalam-find-results ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.qalam-find-docname {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 2px 2px;
+  color: #4b5563;
+  font-weight: 600;
+}
+
+.qalam-find-doccount {
+  color: #8a8f98;
+  font-weight: 400;
+}
+
+.qalam-find-hit button {
+  display: block;
+  width: 100%;
+  text-align: start;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 3px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qalam-find-hit button:hover,
+.qalam-find-hit .qalam-find-hit-on {
+  background: #eef2ff;
+}
+
+.qalam-find-hit mark {
+  background: #fde68a;
+  color: inherit;
+  padding: 0 1px;
+}
+
+.qalam-find-context {
+  color: #6b7280;
+}
+
 /* Print / PDF export: only the document pages, at real page size. */
 #qalam-print-root {
   display: none;

@@ -131,12 +131,15 @@ function cleanupPrint() {
   if (style) style.remove();
 }
 
-function FindBar({ getEditor, onClose, t, dir }) {
+function FindBar({ getEditor, tabs, activeId, onJump, onClose, t, dir }) {
   const [query, setQuery] = useState('');
   const [replacement, setReplacement] = useState('');
+  const [scope, setScope] = useState('doc');
   const [count, setCount] = useState(0);
   const [index, setIndex] = useState(-1);
   const [note, setNote] = useState('');
+  const [groups, setGroups] = useState([]);
+  const [allIndex, setAllIndex] = useState(-1);
   const matchesRef = useRef([]);
   const inputRef = useRef(null);
 
@@ -172,8 +175,64 @@ function FindBar({ getEditor, onClose, t, dir }) {
         setNote(t('find.none'));
       }
     },
-    [getEditor]
+    [getEditor, t]
   );
+
+  /* One query, every open document. Read-only: it asks each open editor for its own matches
+     and never touches the text, so a search can never dirty a document. */
+  const searchAll = useCallback(
+    (text) => {
+      setGroups([]);
+      setAllIndex(-1);
+      setNote('');
+      if (!text) return;
+      const found = [];
+      for (const tab of tabs) {
+        const editor = getEditor(tab.id);
+        if (!editor || typeof editor.findMatches !== 'function') continue;
+        let hits = [];
+        try {
+          hits = editor.findMatches(text) || [];
+        } catch (err) {
+          hits = [];
+        }
+        if (hits.length && Array.isArray(hits[0])) hits = hits[0];
+        if (hits.length) {
+          found.push({
+            tabId: tab.id,
+            name: tab.name || t('status.newDoc'),
+            matches: hits,
+          });
+        }
+      }
+      setGroups(found);
+      if (!found.length) setNote(t('find.all.none'));
+    },
+    [getEditor, tabs, t]
+  );
+
+  useEffect(() => {
+    if (scope !== 'all') return undefined;
+    const timer = setTimeout(() => searchAll(query), 180);
+    return () => clearTimeout(timer);
+  }, [query, scope, searchAll]);
+
+  const total = groups.reduce((n, group) => n + group.matches.length, 0);
+
+  const flat = [];
+  for (const group of groups) {
+    for (const match of group.matches) flat.push({ tabId: group.tabId, match });
+  }
+
+  useEffect(() => {
+    if (scope !== 'all') return undefined;
+    document.body.dataset.findall = JSON.stringify({
+      query,
+      total,
+      docs: groups.map((group) => ({ name: group.name, count: group.matches.length })),
+    });
+    return undefined;
+  }, [scope, query, groups, total]);
 
   const step = (delta) => {
     const editor = getEditor();
@@ -186,6 +245,21 @@ function FindBar({ getEditor, onClose, t, dir }) {
     } catch (err) {
       /* ignore */
     }
+  };
+
+  const stepAll = (delta) => {
+    if (!flat.length) return;
+    let next;
+    if (allIndex < 0) next = delta > 0 ? 0 : flat.length - 1;
+    else next = (allIndex + delta + flat.length) % flat.length;
+    setAllIndex(next);
+    onJump(flat[next].tabId, flat[next].match);
+  };
+
+  const jump = (at) => {
+    if (!flat[at]) return;
+    setAllIndex(at);
+    onJump(flat[at].tabId, flat[at].match);
   };
 
   const replaceCurrent = async () => {
@@ -218,46 +292,145 @@ function FindBar({ getEditor, onClose, t, dir }) {
     search(query);
   };
 
+  const switchScope = (next) => {
+    setScope(next);
+    setNote('');
+    if (next === 'all') {
+      matchesRef.current = [];
+      setCount(0);
+      setIndex(-1);
+      searchAll(query);
+    } else {
+      setGroups([]);
+      setAllIndex(-1);
+      search(query);
+    }
+  };
+
+  const summary =
+    scope === 'all'
+      ? total
+        ? t('find.all.summary', { count: total, docs: groups.length })
+        : note
+      : count
+        ? `${index + 1} / ${count}`
+        : note;
+
+  let cursor = 0;
+
   return (
-    <div className="qalam-find" dir={dir}>
-      <input
-        ref={inputRef}
-        value={query}
-        placeholder="ابحث في المستند"
-        onChange={(e) => {
-          setQuery(e.target.value);
-          search(e.target.value);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') step(e.shiftKey ? -1 : 1);
-          if (e.key === 'Escape') onClose();
-        }}
-      />
-      <span className="qalam-find-count">{count ? `${index + 1} / ${count}` : note || ''}</span>
-      <button type="button" onClick={() => step(-1)} title="السابق">
-        ↑
-      </button>
-      <button type="button" onClick={() => step(1)} title="التالي">
-        ↓
-      </button>
-      <input
-        value={replacement}
-        placeholder="استبدل بـ"
-        onChange={(e) => setReplacement(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') replaceCurrent();
-          if (e.key === 'Escape') onClose();
-        }}
-      />
-      <button type="button" onClick={replaceCurrent}>
-        استبدال
-      </button>
-      <button type="button" onClick={replaceAll}>
-        استبدال الكل
-      </button>
-      <button type="button" className="qalam-find-close" onClick={onClose} title={t('find.close')}>
-        ✕
-      </button>
+    <div className="qalam-find-wrap" dir={dir}>
+      <div className="qalam-find">
+        {tabs.length > 1 && (
+          <div className="qalam-find-scope">
+            <button
+              type="button"
+              data-scope="doc"
+              className={scope === 'doc' ? 'qalam-find-scope-on' : ''}
+              aria-pressed={scope === 'doc'}
+              onClick={() => switchScope('doc')}
+            >
+              {t('find.scope.doc')}
+            </button>
+            <button
+              type="button"
+              data-scope="all"
+              className={scope === 'all' ? 'qalam-find-scope-on' : ''}
+              aria-pressed={scope === 'all'}
+              onClick={() => switchScope('all')}
+            >
+              {t('find.scope.all')}
+            </button>
+          </div>
+        )}
+        <input
+          ref={inputRef}
+          value={query}
+          placeholder={scope === 'all' ? t('find.placeholder.all') : t('find.placeholder')}
+          onChange={(e) => {
+            const value = e.target.value;
+            setQuery(value);
+            if (scope === 'doc') search(value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              if (scope === 'all') stepAll(e.shiftKey ? -1 : 1);
+              else step(e.shiftKey ? -1 : 1);
+            }
+            if (e.key === 'Escape') onClose();
+          }}
+        />
+        <span className="qalam-find-count">{summary || ''}</span>
+        <button
+          type="button"
+          onClick={() => (scope === 'all' ? stepAll(-1) : step(-1))}
+          title={t('find.prev')}
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          onClick={() => (scope === 'all' ? stepAll(1) : step(1))}
+          title={t('find.next')}
+        >
+          ↓
+        </button>
+        {scope === 'doc' ? (
+          <>
+            <input
+              value={replacement}
+              placeholder={t('find.replace')}
+              onChange={(e) => setReplacement(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') replaceCurrent();
+                if (e.key === 'Escape') onClose();
+              }}
+            />
+            <button type="button" onClick={replaceCurrent}>
+              {t('find.replaceOne')}
+            </button>
+            <button type="button" onClick={replaceAll}>
+              {t('find.replaceAll')}
+            </button>
+          </>
+        ) : (
+          <span className="qalam-find-note">{t('find.all.replaceOff')}</span>
+        )}
+        <button type="button" className="qalam-find-close" onClick={onClose} title={t('find.close')}>
+          ✕
+        </button>
+      </div>
+      {scope === 'all' && groups.length > 0 && (
+        <ul className="qalam-find-results">
+          {groups.map((group) => (
+            <li key={group.tabId} className="qalam-find-doc">
+              <div className="qalam-find-docname">
+                <span>{group.name}</span>
+                <span className="qalam-find-doccount">{group.matches.length}</span>
+              </div>
+              <ul>
+                {group.matches.map((match, i) => {
+                  const at = cursor;
+                  cursor += 1;
+                  return (
+                    <li key={`${match.blockId}:${match.start}:${i}`} className="qalam-find-hit">
+                      <button
+                        type="button"
+                        className={at === allIndex ? 'qalam-find-hit-on' : ''}
+                        onClick={() => jump(at)}
+                      >
+                        <span className="qalam-find-context">{match.contextBefore}</span>
+                        <mark>{match.text}</mark>
+                        <span className="qalam-find-context">{match.contextAfter}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -351,6 +524,121 @@ export default function App() {
     (id) => editorsRef.current.get(id || activeIdRef.current) || null,
     []
   );
+
+  /* A search hit in another document: switch to that document, then put the selection on the
+     match once its pane is on screen. The editor exists the whole time - every open tab keeps
+     one mounted - so the only thing that has to wait is the scroll. */
+  const [pendingJump, setPendingJump] = useState(null);
+  const jumpToMatch = useCallback((tabId, match) => {
+    setActiveId(tabId);
+    setPendingJump({ tabId, match });
+  }, []);
+  useEffect(() => {
+    if (!pendingJump || pendingJump.tabId !== activeId) return undefined;
+    const { tabId, match } = pendingJump;
+    setPendingJump(null);
+    const reveal = () => {
+      const editor = editorsRef.current.get(tabId);
+      if (!editor) return;
+      try {
+        editor.selectMatch(match);
+      } catch (err) {
+        /* ignore */
+      }
+      try {
+        if (match.blockId && editor.scrollToBlock) editor.scrollToBlock(match.blockId, { block: 'center' });
+      } catch (err) {
+        /* ignore */
+      }
+    };
+    /* A pane that was hidden until this commit has no layout yet, so the first scroll can land
+       on a surface of zero height. Select straight away, then scroll again once it is drawn. */
+    reveal();
+    const timers = [setTimeout(reveal, 120), setTimeout(reveal, 320)];
+    return () => timers.forEach((id) => clearTimeout(id));
+  }, [pendingJump, activeId]);
+
+  /* Test hook: one query across every open document, then jump to a hit in the other one. */
+  useEffect(() => {
+    if (!location.search.includes('autotest=findall')) return undefined;
+    const timer = setTimeout(async () => {
+      try {
+        const api = window.__qalamTest;
+        const firstPaneTop = (() => {
+          const pane = document.querySelector('.qalam-tab-pane:not([hidden])');
+          if (!pane) return null;
+          const scroller = Array.from(pane.querySelectorAll('*')).find((el) => el.scrollHeight > el.clientHeight + 40);
+          return scroller ? Math.round(scroller.scrollTop) : null;
+        })();
+        await api.addTabFromUrl('./fixtures/long-heading.docx', 'long-heading.docx');
+        await new Promise((r) => setTimeout(r, 700));
+        setFindOpen(true);
+        await new Promise((r) => setTimeout(r, 300));
+        const wrap = document.querySelector('.qalam-find-wrap');
+        const allButton = wrap.querySelector('.qalam-find-scope button[data-scope="all"]');
+        const input = wrap.querySelector('input');
+        const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        /* first the ordinary in-document find, which this bar did before today */
+        setValue.call(input, 'heading');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 400));
+        const docScopeCount = (wrap.querySelector('.qalam-find-count') || {}).textContent || null;
+        if (allButton) allButton.click();
+        await new Promise((r) => setTimeout(r, 800));
+        const summary = JSON.parse(document.body.dataset.findall || '{}');
+        const dirtyAfterSearch = api.state().tabs.map((tab) => tab.dirty);
+        const hits = Array.from(wrap.querySelectorAll('.qalam-find-hit button'));
+        const scrollerOf = () => {
+          const pane = document.querySelector('.qalam-tab-pane:not([hidden])');
+          if (!pane) return null;
+          return Array.from(pane.querySelectorAll('*')).find((el) => el.scrollHeight > el.clientHeight + 40) || null;
+        };
+        const beforeTop = scrollerOf() ? Math.round(scrollerOf().scrollTop) : null;
+        let jumped = null;
+        if (hits.length) {
+          const before = api.state().active;
+          hits[0].click();
+          await new Promise((r) => setTimeout(r, 600));
+          const panes = Array.from(document.querySelectorAll('.qalam-tab-pane'));
+          const visible = panes.filter((pane) => !pane.hidden);
+          let methods = null;
+          let selectedText = null;
+          try {
+            const editor = getEditor();
+            methods = editor ? Object.keys(editor).filter((k) => /select|query|caret|match/i.test(k)) : null;
+            if (editor && typeof editor.getSelectionRange === 'function') {
+              const range = editor.getSelectionRange();
+              selectedText = range ? JSON.stringify(range).slice(0, 240) : null;
+            }
+          } catch (err) {
+            selectedText = `error: ${String(err)}`;
+          }
+          const after = scrollerOf();
+          jumped = {
+            before,
+            after: api.state().active,
+            visiblePanes: visible.length,
+            firstPaneTop,
+            dirtyAfterSearch,
+            beforeTop,
+            afterTop: after ? Math.round(after.scrollTop) : null,
+            domSelection: String(window.getSelection() || ''),
+            selectedText,
+            methods,
+          };
+        }
+        document.body.dataset.findalltest = JSON.stringify({
+          docScopeCount,
+          summary,
+          hits: hits.length,
+          jumped,
+        });
+      } catch (err) {
+        document.body.dataset.findalltest = `error: ${String(err)}`;
+      }
+    }, 1600);
+    return () => clearTimeout(timer);
+  }, [getEditor]);
 
   const refreshStats = useCallback(() => {
     setStats(countStats(getEditor()));
@@ -2074,7 +2362,17 @@ export default function App() {
         </div>
       )}
 
-      {findOpen && <FindBar getEditor={getEditor} onClose={() => setFindOpen(false)} t={t} dir={dir} />}
+      {findOpen && (
+        <FindBar
+          getEditor={getEditor}
+          tabs={tabs}
+          activeId={activeId}
+          onJump={jumpToMatch}
+          onClose={() => setFindOpen(false)}
+          t={t}
+          dir={dir}
+        />
+      )}
 
       <div className="qalam-editor-host">
         {outlineOpen && (
