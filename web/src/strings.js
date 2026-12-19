@@ -19,6 +19,10 @@ export const STRINGS = {
     'app.footer': 'تذييل',
     'app.pageNumber': 'رقم صفحة',
     'app.language': 'English',
+    'outline.button': 'المحتوى',
+    'outline.title': 'التنقل في المستند',
+    'outline.close': 'إغلاق',
+    'outline.empty': 'المستند ده مافيهوش عناوين',
 
     'status.words': 'كلمة',
     'status.chars': 'حرف',
@@ -123,6 +127,10 @@ export const STRINGS = {
     'app.footer': 'Footer',
     'app.pageNumber': 'Page no.',
     'app.language': 'العربية',
+    'outline.button': 'Outline',
+    'outline.title': 'Navigation pane',
+    'outline.close': 'Close',
+    'outline.empty': 'This document has no headings',
 
     'status.words': 'words',
     'status.chars': 'chars',

@@ -12,6 +12,7 @@ import { host as api } from './host.js';
 import { preflight } from './preflight.js';
 import { writeShadow, readShadows, clearShadow } from './recovery.js';
 import { convertDocx } from './exportText.js';
+import { readOutline, withBlockIds } from './outline.js';
 import './app.css';
 
 function bytesToB64(bytes) {
@@ -274,6 +275,8 @@ export default function App() {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [spellOn, setSpellOn] = useState(false);
   const [spellReady, setSpellReady] = useState(false);
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [outline, setOutline] = useState([]);
   const [lang, setLang] = useState(defaultLanguage);
   const t = useMemo(() => makeT(lang), [lang]);
   const dir = lang === 'ar' ? 'rtl' : 'ltr';
@@ -285,6 +288,40 @@ export default function App() {
   const [userWordsPath, setUserWordsPath] = useState('');
   const ignoredRef = useRef(new Set());
   const spellCacheRef = useRef(new Map());
+
+  /* The headings of the open document: read from its own bytes, then given the block ids the
+     editor knows them by. The pane follows the active tab. */
+  const outlineBytes = (tabs.find((tab) => tab.id === activeId) || {}).bytes || null;
+  useEffect(() => {
+    if (!outlineOpen) {
+      setOutline([]);
+      return undefined;
+    }
+    let cancelled = false;
+    const build = () => {
+      const editor = editorsRef.current.get(activeId);
+      const headings = readOutline(outlineBytes);
+      const paragraphs = editor && editor.getParagraphs ? editor.getParagraphs() : [];
+      if (!cancelled) setOutline(withBlockIds(headings, paragraphs));
+    };
+    build();
+    /* A document that is still laying out has no paragraphs yet; ask again once it has. */
+    const timer = setTimeout(build, 900);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [outlineOpen, outlineBytes, activeId]);
+
+  /* Scroll the editor to a heading through its own scroll container. */
+  const goToHeading = useCallback(
+    (heading) => {
+      const editor = editorsRef.current.get(activeId);
+      if (!editor || !heading.blockId || !editor.scrollToBlock) return;
+      editor.scrollToBlock(heading.blockId, { block: 'start' });
+    },
+    [activeId]
+  );
 
   const setNotice = useCallback((value) => {
     setNoticeState(value);
@@ -1556,6 +1593,40 @@ export default function App() {
     return () => clearTimeout(timer);
   }, []);
 
+  /* Test hook: open the navigation pane, click its last heading, and publish what moved.
+     `nojump=1` leaves the click out, for a before-and-after pair. */
+  useEffect(() => {
+    if (!location.search.includes('autotest=outline')) return undefined;
+    const surface = () => {
+      const pane = document.querySelector('.qalam-tab-pane:not([hidden])');
+      if (!pane) return null;
+      return (
+        Array.from(pane.querySelectorAll('*')).find((el) => el.scrollHeight > el.clientHeight + 40) ||
+        null
+      );
+    };
+    const timer = setTimeout(() => {
+      setOutlineOpen(true);
+      setTimeout(() => {
+        const items = Array.from(document.querySelectorAll('.qalam-outline li button'));
+        const scroller = surface();
+        const before = scroller ? Math.round(scroller.scrollTop) : null;
+        const last = items[items.length - 1];
+        if (last && !location.search.includes('nojump=1')) last.click();
+        setTimeout(() => {
+          const now = surface();
+          document.body.dataset.outline = JSON.stringify({
+            items: items.map((el) => el.textContent),
+            inert: items.filter((el) => el.disabled).length,
+            scrollTopBefore: before,
+            scrollTopAfter: now ? Math.round(now.scrollTop) : null,
+          });
+        }, 1200);
+      }, 2200);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, []);
+
   useEffect(() => {
     if (!location.search.includes('autotest=spellpanel')) return undefined;
     const timer = setTimeout(() => window.__qalamTest.demoSpellPanel(), 2500);
@@ -1667,6 +1738,15 @@ export default function App() {
         <button type="button" className="qalam-tab-new" onClick={newFile} title={t('action.newTitle')}>
           +
         </button>
+        <button
+          type="button"
+          className={`qalam-outline-toggle${outlineOpen ? ' qalam-outline-toggle--on' : ''}`}
+          onClick={() => setOutlineOpen((open) => !open)}
+          title={t('outline.title')}
+          aria-pressed={outlineOpen}
+        >
+          {t('outline.button')}
+        </button>
       </div>
 
       {spellOn && (
@@ -1716,6 +1796,37 @@ export default function App() {
       {findOpen && <FindBar getEditor={getEditor} onClose={() => setFindOpen(false)} t={t} dir={dir} />}
 
       <div className="qalam-editor-host">
+        {outlineOpen && (
+          <aside className="qalam-outline" dir={dir}>
+            <div className="qalam-outline-head">
+              <span>{t('outline.title')}</span>
+              <button type="button" onClick={() => setOutlineOpen(false)} title={t('outline.close')}>
+                ✕
+              </button>
+            </div>
+            {outline.length === 0 ? (
+              <div className="qalam-outline-empty">{t('outline.empty')}</div>
+            ) : (
+              <ul>
+                {outline.map((heading, index) => (
+                  <li
+                    key={`${heading.text}-${index}`}
+                    style={{ paddingInlineStart: `${(heading.level - 1) * 14}px` }}
+                  >
+                    <button
+                      type="button"
+                      disabled={!heading.blockId}
+                      onClick={() => goToHeading(heading)}
+                      title={heading.text}
+                    >
+                      {heading.text}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </aside>
+        )}
         {tabs.map((tab) => (
           <div
             key={tab.id}

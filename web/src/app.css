@@ -436,3 +436,103 @@ body,
   direction: ltr;
   text-align: left;
 }
+
+/* Navigation pane: inside the editor area, under the tab bar, beside the page. */
+.qalam-outline-toggle {
+  margin-inline-start: auto;
+  font: inherit;
+  font-size: 12.5px;
+  padding: 3px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.qalam-outline-toggle:hover {
+  background: rgba(0, 0, 0, 0.07);
+}
+
+.qalam-outline-toggle--on {
+  background: rgba(0, 0, 0, 0.09);
+  border-color: rgba(0, 0, 0, 0.12);
+}
+
+.qalam-outline {
+  flex: 0 0 232px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-inline-end: 1px solid #e2e4e8;
+  background: #fbfbfc;
+  overflow: hidden;
+}
+
+.qalam-outline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #55595f;
+  border-bottom: 1px solid #e2e4e8;
+}
+
+.qalam-outline-head button {
+  font: inherit;
+  font-size: 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.qalam-outline-head button:hover {
+  background: rgba(0, 0, 0, 0.07);
+}
+
+.qalam-outline ul {
+  list-style: none;
+  margin: 0;
+  padding: 6px 4px;
+  overflow: auto;
+  min-height: 0;
+}
+
+.qalam-outline li button {
+  display: block;
+  width: 100%;
+  text-align: start;
+  font: inherit;
+  font-size: 12.5px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #1f2328;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qalam-outline li button:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.qalam-outline li button:disabled {
+  color: #9aa0a8;
+  cursor: default;
+}
+
+.qalam-outline-empty {
+  padding: 12px 10px;
+  font-size: 12.5px;
+  color: #7a7f87;
+}
