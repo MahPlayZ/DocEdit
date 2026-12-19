@@ -373,6 +373,41 @@ export default function App() {
     [patchTab]
   );
 
+  /* Table of contents: a real TOC field, generated from the document's headings, so Word can
+     refresh it itself. Inserting into a document that already has one refreshes it instead,
+     which is what the editor asks for rather than a second TOC. */
+  const insertTableOfContents = useCallback(() => {
+    const editor = getEditor();
+    if (!editor || !editor.exec) return;
+    let result;
+    try {
+      result = editor.exec({ type: 'insertToc' });
+    } catch (err) {
+      setNotice({ text: t('toc.failed') });
+      return;
+    }
+    if (result && result.ok === false) {
+      const refreshed = editor.exec({ type: 'refreshToc', mode: 'entire' });
+      if (!refreshed || refreshed.ok === false) {
+        setNotice({ text: t('toc.failed') });
+        return;
+      }
+      if (refreshed.changed) {
+        armedRef.current.set(activeId, true);
+        revisionRef.current += 1;
+        markDirty(true, activeId);
+      }
+      setNotice({ text: t('toc.refreshed') });
+      return;
+    }
+    if (result && result.changed) {
+      armedRef.current.set(activeId, true);
+      revisionRef.current += 1;
+      markDirty(true, activeId);
+    }
+    setNotice({ text: t('toc.inserted') });
+  }, [activeId, getEditor, markDirty, setNotice, t]);
+
   /* Page setup: read the open section when the dialog opens, write it back through the editor. */
   const openPageSetup = useCallback(() => {
     const editor = editorsRef.current.get(activeId);
@@ -1786,6 +1821,93 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [activeId, openPageSetup]);
 
+  /* Test hooks for the table of contents.
+     `autotest=toc` puts the caret at the top, inserts the TOC and posts the saved bytes.
+     `autotest=tocrefresh` renames the first heading, runs the button again (which refreshes a
+     document that already has a TOC) and posts the result, so the cached rows can be compared. */
+  useEffect(() => {
+    const mode = location.search.includes('autotest=tocrefresh')
+      ? 'tocrefresh'
+      : location.search.includes('autotest=toc')
+        ? 'toc'
+        : null;
+    if (!mode) return undefined;
+    document.body.dataset.tocstart = mode;
+    const post = async (name) => {
+      const editor = getEditor();
+      const buf = editor && editor.save ? await editor.save() : null;
+      if (buf) await fetch(`/save?name=${name}`, { method: 'POST', body: buf });
+      return Boolean(buf);
+    };
+    const timer = setTimeout(async () => {
+      /* The effect re-runs as state settles; the work happens once. */
+      if (window.__tocRan) return;
+      window.__tocRan = true;
+      /* A document still opening has no editor yet: wait for it rather than give up. */
+      let editor = getEditor();
+      for (let i = 0; i < 60 && !editor; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        editor = getEditor();
+      }
+      if (!editor) {
+        document.body.dataset.toc = JSON.stringify({ error: 'no editor after waiting' });
+        return;
+      }
+      try {
+      const scope = (editor.getSelectionRange() || {}).scope;
+      if (mode === 'toc') {
+        const first = (editor.getParagraphs ? editor.getParagraphs() : [])[0];
+        let placed = null;
+        if (first) {
+          const at = { blockId: first.blockId, offset: 0 };
+          placed = editor.exec({ type: 'setSelection', range: { anchor: at, head: at, scope } });
+        }
+        const inserted = editor.exec({ type: 'insertToc' });
+        setTimeout(async () => {
+          const posted = await post('toc-out.docx');
+          document.body.dataset.toc = JSON.stringify({
+            mode,
+            posted,
+            hasFirst: Boolean(first),
+            hasScope: Boolean(scope),
+            placed: placed ? { ok: placed.ok, code: placed.code || null, reason: placed.reason || null } : null,
+            inserted: inserted ? { ok: inserted.ok, code: inserted.code || null, reason: inserted.reason || null } : null,
+          });
+        }, 1500);
+        return;
+      }
+      /* The heading itself, not a TOC row that carries the same words and a page number. */
+      const target = (editor.getParagraphs ? editor.getParagraphs() : []).find(
+        (item) => (item.acceptedText ?? item.text ?? '') === 'Long document'
+      );
+      if (target) {
+        const at = { blockId: target.blockId, offset: 0 };
+        editor.exec({ type: 'setSelection', range: { anchor: at, head: at, scope } });
+        editor.exec({ type: 'insertText', text: 'Renamed ' });
+      }
+      setTimeout(async () => {
+        const again = editor.exec({ type: 'insertToc' });
+        const refreshed = again && again.ok === false
+          ? editor.exec({ type: 'refreshToc', mode: 'entire' })
+          : null;
+        setTimeout(async () => {
+          const posted = await post('toc-refreshed.docx');
+          document.body.dataset.toc = JSON.stringify({
+            mode,
+            posted,
+            renamed: Boolean(target),
+            again: again ? { ok: again.ok, code: again.code || null } : null,
+            refreshed: refreshed ? { ok: refreshed.ok, changed: refreshed.changed, code: refreshed.code || null } : null,
+          });
+        }, 1500);
+      }, 900);
+      } catch (err) {
+        document.body.dataset.toc = JSON.stringify({ error: String(err && err.message ? err.message : err) });
+      }
+    }, 3000);
+    return () => {};
+  }, [activeId, getEditor, insertTableOfContents, outlineTab]);
+
   useEffect(() => {
     if (!location.search.includes('autotest=spellpanel')) return undefined;
     const timer = setTimeout(() => window.__qalamTest.demoSpellPanel(), 2500);
@@ -2064,6 +2186,9 @@ export default function App() {
                   </button>
                   <button type="button" onClick={openPageSetup} title={t('action.setupTitle')}>
                     {t('app.setup')}
+                  </button>
+                  <button type="button" onClick={insertTableOfContents} title={t('action.tocTitle')}>
+                    {t('app.toc')}
                   </button>
                   <button type="button" onClick={() => setTemplatesOpen(true)} title={t('action.templatesTitle')}>
                     {t('app.templates')}
