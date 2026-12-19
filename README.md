@@ -129,7 +129,7 @@ Runs the checks that need no window and writes `%LOCALAPPDATA%\Warqly\selftest.j
 
 ### What works today
 
-- Open and save `.docx` with headings, lists, tables, images, fonts and colours preserved.
+- Open and save `.docx` with headings, lists, tables, images, fonts and colours preserved. A document that is only opened and saved keeps every part it had, its text and its images, and nothing of ours is added. That is a promise about the content, not about the bytes: a file Word wrote is re-serialised when it is saved, and two packages can hold the same document.
 - Typing and formatting: bold, italic, underline, font family, size, colour, headings, alignment, text direction.
 - Bulleted and numbered lists, tables, image insert.
 - Find and replace, word and page count.

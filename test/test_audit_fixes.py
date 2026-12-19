@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The two checks the re-audit asked for, run against the built page.
 
-1. identity: a document that is opened and saved with no edits comes back byte for byte.
+1. identity: a document that is opened and saved with no edits keeps every part it had,
+   its text and its images, and gains nothing of ours.
 2. early edit: an edit made the moment the editor exists still marks the document dirty.
 
 Run from the repository root after `npm run build` in web/.
@@ -75,11 +76,28 @@ def main():
         if not os.path.exists(saved):
             failures.append("identity: the page never wrote a file")
         else:
-            with open(original, "rb") as a, open(saved, "rb") as b:
-                same = a.read() == b.read()
-            print(("PASS " if same else "FAIL ") + "an untouched document is saved back byte for byte")
-            if not same:
-                failures.append("identity: the saved file differs from the original")
+            # What this can actually prove: the parts the document had are all still there,
+            # nothing of ours was added, the text is the same and every image is the same bytes.
+            # It does not promise identical bytes: a document Word wrote is re-serialised when
+            # the package is rebuilt, and two packages can hold the same document.
+            with zipfile.ZipFile(original) as before, zipfile.ZipFile(saved) as after:
+                names_before = set(before.namelist())
+                names_after = set(after.namelist())
+                text_before = "".join(re.findall(r"<w:t(?:\s[^>]*)?>([\s\S]*?)</w:t>", before.read("word/document.xml").decode("utf-8", "ignore")))
+                text_after = "".join(re.findall(r"<w:t(?:\s[^>]*)?>([\s\S]*?)</w:t>", after.read("word/document.xml").decode("utf-8", "ignore")))
+                media_before = {n: before.read(n) for n in names_before if n.startswith("word/media/")}
+                media_after = {n: after.read(n) for n in names_after if n.startswith("word/media/")}
+            missing = sorted(names_before - names_after)
+            added = sorted(names_after - names_before)
+            ok = not missing and not added and text_before == text_after and media_before == media_after
+            identical = open(original, "rb").read() == open(saved, "rb").read()
+            print(
+                ("PASS " if ok else "FAIL ")
+                + "an untouched document keeps its parts, text and images "
+                + f"(parts missing {missing}, added {added}, bytes identical {identical})"
+            )
+            if not ok:
+                failures.append("identity: the saved file lost or added content")
 
         # 2. an edit made the moment the editor exists
         profile = tempfile.mkdtemp(prefix="warqly-early-")

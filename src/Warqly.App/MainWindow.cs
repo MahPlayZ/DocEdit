@@ -22,6 +22,9 @@ namespace Warqly;
 public class MainWindow : Window
 {
     private const string VirtualHost = "warqly.local";
+
+    /// <summary>Written inside an unpacked editor folder once every file is in place.</summary>
+    private const string CompleteMarker = ".complete";
     private const string WebView2Page = "https://developer.microsoft.com/microsoft-edge/webview2/";
 
     private readonly WebView2 _web = new();
@@ -171,7 +174,8 @@ public class MainWindow : Window
 
         var root = AppLog.StateFolder();
         var target = Path.Combine(root, "editor-" + stamp);
-        if (File.Exists(Path.Combine(target, "index.html")))
+        var complete = Path.Combine(target, CompleteMarker);
+        if (File.Exists(Path.Combine(target, "index.html")) && File.Exists(complete))
         {
             return target;
         }
@@ -193,6 +197,9 @@ public class MainWindow : Window
         }
 
         Directory.Move(staging, target);
+        /* The marker is written only after a whole extraction: a half-unpacked folder from a
+           crash or a full disk is rebuilt on the next start instead of being trusted. */
+        File.WriteAllText(Path.Combine(target, CompleteMarker), stamp);
         DropOldEditorFolders(root, target);
         return target;
     }

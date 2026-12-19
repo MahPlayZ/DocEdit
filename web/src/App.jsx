@@ -13,6 +13,7 @@ import { preflight } from './preflight.js';
 import { writeShadow, readShadows, clearShadow } from './recovery.js';
 import { convertDocx } from './exportText.js';
 import { readOutline, withBlockIds } from './outline.js';
+import { PageSetup } from './pageSetup.jsx';
 import './app.css';
 
 function bytesToB64(bytes) {
@@ -275,6 +276,8 @@ export default function App() {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [spellOn, setSpellOn] = useState(false);
   const [spellReady, setSpellReady] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupState, setSetupState] = useState(null);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [outline, setOutline] = useState([]);
   const [lang, setLang] = useState(defaultLanguage);
@@ -365,6 +368,42 @@ export default function App() {
       patchTab(target, { dirty: value });
     },
     [patchTab]
+  );
+
+  /* Page setup: read the open section when the dialog opens, write it back through the editor. */
+  const openPageSetup = useCallback(() => {
+    const editor = editorsRef.current.get(activeId);
+    const current = editor && editor.getPageSetup ? editor.getPageSetup() : null;
+    setSetupState(current);
+    setSetupOpen(true);
+  }, [activeId]);
+
+  const applyPageSetup = useCallback(
+    (values) => {
+      const editor = editorsRef.current.get(activeId);
+      if (!editor || !editor.exec) return;
+      let result;
+      try {
+        result = editor.exec({ type: 'setPageSetup', ...values, scope: 'document' });
+      } catch (err) {
+        setNotice({ text: t('setup.failed') });
+        return;
+      }
+      if (!result || result.ok === false) {
+        setNotice({ text: t('setup.failed') });
+        return;
+      }
+      /* Page setup changes no text, so the first-edit check cannot see it: this IS an edit. */
+      if (result.changed) {
+        armedRef.current.set(activeId, true);
+        revisionRef.current += 1;
+        markDirty(true, activeId);
+        scheduleStats();
+      }
+      setSetupOpen(false);
+      setNotice({ text: t('setup.done') });
+    },
+    [activeId, markDirty, scheduleStats, setNotice, t]
   );
 
   /* A change before the document is armed is real only if the text differs from what was
@@ -1627,6 +1666,33 @@ export default function App() {
     return () => clearTimeout(timer);
   }, []);
 
+  /* Test hook: open the page-setup dialog, choose landscape, apply, and publish both readings. */
+  useEffect(() => {
+    if (!location.search.includes('autotest=setup')) return undefined;
+    const timer = setTimeout(() => {
+      openPageSetup();
+      setTimeout(() => {
+        const dialog = document.querySelector('.qalam-setup');
+        const fields = dialog
+          ? Array.from(dialog.querySelectorAll('select, input, button')).map((el) => el.value || el.textContent)
+          : [];
+        const editor = editorsRef.current.get(activeId);
+        const before = editor && editor.getPageSetup ? editor.getPageSetup() : null;
+        const landscape = dialog && dialog.querySelectorAll('.qalam-setup-choice button')[1];
+        if (landscape) landscape.click();
+        setTimeout(() => {
+          const apply = document.querySelector('.qalam-setup-apply');
+          if (apply) apply.click();
+          setTimeout(() => {
+            const current = editor && editor.getPageSetup ? editor.getPageSetup() : null;
+            document.body.dataset.setup = JSON.stringify({ fields, before, after: current });
+          }, 900);
+        }, 400);
+      }, 1200);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [openPageSetup, activeId]);
+
   useEffect(() => {
     if (!location.search.includes('autotest=spellpanel')) return undefined;
     const timer = setTimeout(() => window.__qalamTest.demoSpellPanel(), 2500);
@@ -1903,6 +1969,9 @@ export default function App() {
                   <button type="button" onClick={() => setFindOpen((v) => !v)} title={t('action.findTitle')}>
                     {t('app.find')}
                   </button>
+                  <button type="button" onClick={openPageSetup} title={t('action.setupTitle')}>
+                    {t('app.setup')}
+                  </button>
                   <button type="button" onClick={() => setTemplatesOpen(true)} title={t('action.templatesTitle')}>
                     {t('app.templates')}
                   </button>
@@ -1945,6 +2014,16 @@ export default function App() {
             ✕
           </button>
         </div>
+      )}
+
+      {setupOpen && (
+        <PageSetup
+          t={t}
+          dir={dir}
+          setup={setupState}
+          onApply={applyPageSetup}
+          onClose={() => setSetupOpen(false)}
+        />
       )}
 
       {templatesOpen && (

@@ -6,7 +6,8 @@
   "description": "Warqly editor UI",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "node scripts/patch-engine.mjs && vite build",
+    "postinstall": "node scripts/patch-engine.mjs"
   },
   "dependencies": {
     "@docx-editor.dev/core": "^2.45.1",
